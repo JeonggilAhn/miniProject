@@ -16,6 +16,8 @@
   | frontend | `app/` | Streamlit 화면, Folium 지도 |
 - `docs/`, `CLAUDE.md`, `.claude/`는 메인만 수정한다.
 - 서브에이전트는 이 폴더(`miniProject`)에서 Claude Code를 시작해야 로드된다.
+- 서브는 커밋·패키지 설치를 하지 않는다. 메인이 보고(바뀐 파일·실행 방법·검증 결과·남은 문제)를 검토한 뒤 커밋하고 `requirements.txt`를 갱신한다.
+- 기획서·설계서 확정 전 검토 순서: `instructor`(문제 정의·근거) → `cto`(기술) → `security`(보안). 셋 다 전역 에이전트(`~/.claude/agents/`)이며 읽기 전용이다.
 
 ## 데이터
 
