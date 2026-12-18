@@ -8,6 +8,9 @@ secrets/
 credentials*.json
 token*.json
 
+# Data (large raw files, do not commit)
+data/
+
 # Python
 __pycache__/
 *.py[cod]
