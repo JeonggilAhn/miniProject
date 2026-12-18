@@ -1,6 +1,26 @@
 # CLAUDE.md
 
-미니 프로젝트(개인). 주제·기술 스택은 기획 중이며, 확정되면 이 파일을 갱신한다.
+미니 프로젝트(개인): **서울 음식점·카페 창업 입지 분석**. 인허가 데이터로 같은 자리 폐업 이력과 업종별 생존 기간을 보여준다.
+
+- 스택: Python MCP 서버 + Claude Code 플러그인 + Streamlit. 무료만 사용 (공공데이터, 카카오 로컬 무료 쿼터, Groq 무료 티어, 로컬 오픈소스).
+- 기능 우선순위: ① 같은 자리 폐업 이력 → ② 업종별 생존 기간 → ④ 지도 시각화.
+
+## 오케스트레이션 (메인 → 서브)
+
+- 메인 세션(Opus)이 오케스트레이터다. 인터페이스를 먼저 `docs/interfaces.md`에 정하고, 기능 단위로 서브에이전트(Sonnet)에 나눠 맡긴다.
+- 서브에이전트와 담당 폴더. 각자 자기 폴더만 수정한다.
+  | 에이전트 | 폴더 | 담당 |
+  |---|---|---|
+  | data-analyst | `analysis/` | CSV 정제, 같은 자리 매칭, 생존분석 |
+  | backend | `mcp_server/` | MCP 도구, 공공 API·카카오·Groq 연동 |
+  | frontend | `app/` | Streamlit 화면, Folium 지도 |
+- `docs/`, `CLAUDE.md`, `.claude/`는 메인만 수정한다.
+- 서브에이전트는 이 폴더(`miniProject`)에서 Claude Code를 시작해야 로드된다.
+
+## 데이터
+
+- 원본: `data/raw/` (cp949, 대용량, 커밋 금지). 가공본: `data/processed/` (커밋 금지).
+- API 키 점검: `python scripts/check_keys.py` (키 값은 출력하지 않음).
 
 ## 실행 방법
 
