@@ -1,0 +1,315 @@
+# interfaces.md
+
+서브에이전트(data-analyst, backend, frontend)가 서로 기다리지 않고 병렬로 개발하기 위한 계약입니다. 이 문서는 메인만 수정합니다. 바꿔야 하면 서브는 직접 고치지 말고 보고합니다(메인이 고치고 영향받는 서브에 알림).
+
+근거와 이유는 `docs/기획서.md`(괄호 안 절 번호)에 있습니다. 이 문서는 "무엇을 주고받는가"만 정합니다.
+
+---
+
+## 0. 의존 방향
+
+```
+analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)──  core/  ◀── app/
+                                                          ▲
+                                                          └── mcp_server/
+```
+
+- `core/`는 `analysis/`를 import하지 않습니다. 오프라인 산출물 파일만 읽습니다.
+- `app/`과 `mcp_server/`는 `core/`의 공개 함수(이 문서 3절)만 부릅니다.
+- 상호(업소명)는 `data/processed/`의 어떤 파일에도 넣지 않습니다(5.6).
+
+---
+
+## 1. 공통 값
+
+| 이름 | 값 |
+|---|---|
+| `Industry` | `"한식"`, `"분식"`, `"경양식"`, `"일식"`, `"중국식"`, `"호프·치킨"`, `"카페"` (7개) |
+| `AreaBin` | `"<20"`, `"20~33"`, `"33~50"`, `"50~100"`, `"100+"`. 아래 경계 포함(33.0㎡ → `"33~50"`) |
+| `Grade` | `"low"`, `"mid"`, `"high"` (화면 표기: 낮음·보통·높음) |
+| `Tier` | `"guest"`, `"member"` (화면 표기: 비회원·회원, 토글 이름 "보기 전환(시연)") |
+| 층 | 정수. 지하 1층 = -1. 0은 쓰지 않음 |
+| 월 환산 | 1개월 = 30.44일 |
+| 기준일 `CUT` | 2026-12-16 (인허가 파일 기준) |
+
+인허가 업태구분명 → `Industry` 매핑: 한식→한식, 분식→분식, 경양식→경양식, 일식→일식, 중국식→중국식, 호프/통닭·통닭(치킨)→호프·치킨, 커피숍·까페→카페.
+
+---
+
+## 2. 오프라인 산출물 (`analysis/` → `data/processed/`)
+
+`python -m analysis.build`가 아래 파일을 모두 만듭니다. 모든 파일의 SHA-256·행 수·스키마 버전은 `manifest.json`에 기록하고, `core/`는 시작 시 대조합니다(4.4).
+
+### 2.1 `spots.parquet` — 호실 후보 표 (3.2)
+정제를 마친 2015년 이후 개업 업소 1행 = 1업소. 과거 이력 표시용이라 2015년 이전 개업 업소도 포함(근거 산출 방법).
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `road_key` | str | `"{시군구}|{도로명}|{본번}-{부번}"` (부번 없으면 0). 예: `"노원구|상계로|12-0"` |
+| `jibun_key` | str | `"{법정동}|{본번}-{부번}"` (대체 경로) |
+| `floors` | list[int] | 표기된 층 목록(다층이면 여러 개). 층 정보 없으면 빈 목록 |
+| `area` | float \| null | 소재지면적(㎡) |
+| `industry` | Industry | |
+| `open_date` | date | 인허가일자 |
+| `close_date` | date \| null | 폐업일자. 영업 중이면 null |
+| `is_open` | bool | 현재 영업 중 |
+
+상호·원주소 문자열 컬럼은 없습니다.
+
+### 2.2 `cohort_table.parquet` — 같은 조건 70칸 (3.3, 3.5)
+1행 = 업종 × 면적 구간 × 지상/지하 한 칸(2015-01-01~2024-12-16 개업).
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `industry` | Industry | |
+| `area_bin` | AreaBin | |
+| `underground` | bool | |
+| `n` | int | 칸 업소 수 |
+| `rate_2y` | float | 2년 내 폐업률(0~1). 2년 추적 가능한 개업분 기준 |
+| `km_12`, `km_24`, `km_36` | float | KM 생존 확률(0~1) |
+| `timing` | list[float] | 6개월 구간별 KM 폐업 확률(0~1), 구간 `[1,6)`, `[6,12)`, … `[30,36)` 6개 |
+| `at_risk_36` | int | 36개월 시점 추적 중 업소 수. 100 미만이면 `timing`을 화면에 숨김 |
+| `xbar_z` | list[float] | 칸 업소들의 모델 입력을 변환한 뒤의 평균 벡터. 순서는 `model_meta.json`의 `feature_names_out` |
+| `cell_grade` | Grade \| null | `xbar_z`로 낸 예측 등급. `n < 30`이면 null(엇갈림 판정 안 함) |
+
+### 2.3 `closure_model.joblib`, `model_meta.json`, `grade_cuts.json` (3.3)
+- `closure_model.joblib`: scikit-learn `Pipeline(ColumnTransformer → LogisticRegression)`. 입력 DataFrame 컬럼은 `industry, gu, log_area, floor, franchise`.
+  - `log_area = log1p(area)`
+  - `floor`: 다층이면 가장 낮은 층
+  - `franchise`: 0/1
+- `model_meta.json`:
+  ```json
+  {"sha256": "...", "sklearn_version": "1.9.0", "train_period": ["2021-04-01", "2023-12-31"],
+   "feature_names_out": ["c__industry_한식", "...", "n__log_area", "n__floor", "n__franchise"],
+   "feature_groups": {"industry": [0, 6], "gu": [7, 31], "area": [32], "floor": [33], "franchise": [34]},
+   "coef": [...], "intercept": -1.07, "train_mean_z": [...]}
+  ```
+  - `feature_groups`: 원래 특성마다 변환 후 열 인덱스 목록. 위 값은 예시입니다.
+  - `train_mean_z`: 학습 구간의 변환 후 평균 벡터(요인 기여의 기준점).
+- `grade_cuts.json`: `{"low_max": 0.21, "mid_max": 0.29}`. 학습 구간 예측값의 33·67 분위. `p < low_max` → low, `p < mid_max` → mid, 나머지 high.
+
+### 2.4 `baseline.json`
+```json
+{"overall_rate_2y": 0.235,
+ "closed_mean_months": {"한식": 35.9, "분식": 35.7, "경양식": 38.0, "일식": 38.7, "중국식": 36.2, "호프·치킨": 40.0, "카페": 37.7}}
+```
+- `overall_rate_2y`: 대상 업종 전체 2년 내 폐업률
+- `closed_mean_months`: 확인 질문 규칙 2의 기준값(2015~2024 개업 후 폐업 업소 평균)
+
+### 2.5 `sales_dong.parquet` (3.2 매출 참고 패널)
+1행 = 현행 행정동 × 업종. 매핑은 빌드 때 이미 적용됨.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `dong_code` | str | 현행 행정동 코드 8자리(카카오 `h_code[:8]`) |
+| `dong_name` | str | 행정동명 |
+| `industry` | Industry | |
+| `monthly_sales_per_store` | float \| null | 점포당 월평균 추정 매출(원). null이면 "추정 매출 없음" |
+| `min_stores` | int | 4분기 중 가장 적은 분기의 점포 수(합산 업종은 구성 칸 중 최소) |
+| `period` | str | `"2025Q3~2026Q2"` |
+| `built_at` | str | ISO 시각 |
+
+`min_stores < 3`인 행은 `monthly_sales_per_store`를 null로 저장합니다.
+
+### 2.6 `manifest.json`
+```json
+{"schema_version": 1, "built_at": "...",
+ "files": {"spots.parquet": {"sha256": "...", "rows": 125021}, "...": {}}}
+```
+
+---
+
+## 3. `core/` 공개 함수
+
+모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
+
+### 3.1 입력 검증 (5.6) — 폼·MCP·Groq 공통 경계 함수 하나
+```python
+def validate_input(raw: dict) -> SiteQuery: ...   # 실패 시 InputError(code, field)
+
+@dataclass(frozen=True)
+class SiteQuery:
+    address: str        # 100자 이하, 제어문자 제거
+    floor: int          # -3 ~ 50, 0 제외
+    area: float         # 5 ~ 1000
+    industry: Industry
+    franchise: bool
+    tier: Tier = "guest"
+```
+`InputError.code`: `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`.
+
+### 3.2 주소 (5.2 A-1)
+```python
+def geocode(address: str) -> Location: ...        # 실패 시 GeocodeError(code)
+
+@dataclass(frozen=True)
+class Location:
+    road_key: str        # 2.1과 같은 형식
+    jibun_key: str
+    gu: str              # 자치구명, 예: "노원구"
+    dong_code: str | None   # 현행 행정동 코드 8자리
+    dong_name: str | None
+```
+- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"error"`.
+- 카카오 원응답은 `Location` 밖으로 내보내지 않습니다.
+- 메모리 캐시만 쓰고 디스크에는 쓰지 않습니다(데모 캐시는 별도, 5.2).
+
+### 3.3 파이프라인 (5.2 B)
+```python
+def run(query: SiteQuery, loc: Location) -> SiteResult: ...   # core/pipeline.py
+def apply_tier(result: SiteResult, tier: Tier) -> SiteResult: ...  # 순수 함수, 복사본 반환
+def render_report(result: SiteResult, demo_mode: bool = False) -> Report: ...
+```
+- 호출 순서는 항상 `run` → `apply_tier` → `render_report`입니다.
+  - 화면은 토글 값을, MCP는 `tier="member"`를 넘깁니다.
+  - `apply_tier` 이전의 전체 `SiteResult`는 `st.session_state`에 두지 않습니다.
+- `run`은 부분 실패가 나도 예외를 던지지 않습니다. 실패한 칸은 None으로 두고 `errors`에 코드를 넣습니다.
+- `spots`·`cohort_table` 로드 실패만 예외입니다(`ArtifactError`). 앱은 이때 시작하지 않습니다.
+
+### 3.4 `SiteResult`
+```python
+@dataclass(frozen=True)
+class SiteResult:
+    query: SiteQuery
+    location: Location
+    cohort: Cohort | None
+    risk: Risk | None
+    history: SpotHistory | None
+    questions: tuple[Question, ...] | None
+    sales: Sales | None
+    errors: tuple[str, ...]          # 예: ("model_load_failed", "sales_unmapped")
+    tier: Tier                       # apply_tier가 채움. run 직후는 "member"
+
+@dataclass(frozen=True)
+class Cohort:
+    industry: Industry; area_bin: AreaBin; underground: bool
+    n: int; rate_2y: float; overall_rate_2y: float
+    small_sample: bool               # n < 30
+    survival: dict[int, float] | None   # {12: .., 24: .., 36: ..}
+    timing: tuple[float, ...] | None    # at_risk_36 < 100이면 None
+
+@dataclass(frozen=True)
+class Factor:
+    feature: str          # "industry" | "gu" | "area" | "floor" | "franchise"
+    contribution: float   # logit 단위, 부호 포함
+
+@dataclass(frozen=True)
+class Divergence:
+    cell_grade: Grade; user_grade: Grade
+    reason_feature: str | None   # None이면 대체 문장
+    sentence: str                # 템플릿 문장 (비회원에게도 보임)
+
+@dataclass(frozen=True)
+class Risk:
+    grade: Grade
+    factors: tuple[Factor, ...] | None   # 상위 3개, |contribution| 내림차순
+    divergence: Divergence | None        # 엇갈리지 않거나 cell_grade가 null이면 None
+
+@dataclass(frozen=True)
+class HistoryEntry:
+    label: str            # "업소 A", "업소 B", … (상호 아님)
+    industry: Industry
+    open_ym: str          # "2017-03"
+    close_ym: str         # "2017-09" (영업 중 업소는 목록에 넣지 않음)
+    months: float
+
+@dataclass(frozen=True)
+class SpotHistory:
+    level: str            # "spot"(이 호실) | "floor"(같은 층 이력) | "building"(건물 단위) | "none"
+    n_closed: int
+    mean_months: float | None        # 폐업 업소 평균
+    baseline_months: float           # baseline.json closed_mean_months[업종]
+    since_year: int | None
+    has_open_business: bool          # "현재 영업 중인 업소가 있습니다"만 표시
+    entries: tuple[HistoryEntry, ...] | None
+
+@dataclass(frozen=True)
+class Question:
+    rule: int             # 1~6 (기획서 3.2 표 순서)
+    text: str
+
+@dataclass(frozen=True)
+class Sales:
+    status: str           # "ok" | "no_sales" | "too_few" | "unmapped" | "error"
+    dong_name: str | None
+    monthly_sales_per_store: float | None
+    period: str | None
+```
+
+### 3.5 `apply_tier` 규칙 (7장 비즈니스 모델)
+| 필드 | guest | member |
+|---|---|---|
+| `cohort.n`, `rate_2y`, `overall_rate_2y`, `small_sample` | 보임 | 보임 |
+| `cohort.survival`, `cohort.timing` | None | 보임 |
+| `risk.grade`, `risk.divergence` | 보임 | 보임 |
+| `risk.factors` | None | 보임 |
+| `history`의 `level`, `n_closed`, `mean_months`, `baseline_months`, `since_year`, `has_open_business` | 보임 | 보임 |
+| `history.entries` | None | 보임 |
+| `questions` | 첫 번째 1개 | 전부 |
+| `sales` | None | 보임 |
+
+- 숫자와 등급은 tier에 따라 바뀌지 않습니다. 보이는 범위만 바뀝니다.
+- 12/24에는 항등 버전(두 tier 모두 member처럼 반환)으로 연결하고, 12/28에 guest 가림을 넣습니다.
+
+### 3.6 `Report`
+```python
+@dataclass(frozen=True)
+class Section:
+    key: str              # "cohort" | "risk" | "history" | "questions" | "sales" | "links" | "notice"
+    title: str
+    lines: tuple[str, ...]   # 템플릿 문장만. HTML 없음
+
+@dataclass(frozen=True)
+class Report:
+    sections: tuple[Section, ...]
+    downloadable: bool    # member만 True
+```
+`demo_mode=True`면 주소를 "자치구 + 도로명, 층"까지만 쓰고 행정동명을 가립니다(매출 패널은 "○○구의 이 행정동").
+
+---
+
+## 4. 계산 정의
+
+### 4.1 요인 기여 (3.3)
+- 변환 후 공간에서 계산합니다.
+  - `z`: 사용자 입력을 `ColumnTransformer`로 바꾼 벡터
+  - `β`: `coef`
+  - 특성 j의 기여 = Σ_{k ∈ feature_groups[j]} β_k · (z_k − train_mean_z_k)
+- 원-핫 특성(업종, 자치구)은 열을 합칩니다.
+- 상위 3개는 |기여| 내림차순입니다.
+- 문장에는 부호에 따라 "높이는 쪽", "낮추는 쪽"을 씁니다.
+
+### 4.2 엇갈림 판정·이유 (3.5)
+1. `user_grade` = grade(p(z)), `cell_grade` = cohort_table의 값. 칸 n < 30이면 판정하지 않습니다.
+2. 두 등급이 같으면 `divergence = None`입니다.
+3. 다르면 특성별 d_j를 구합니다. d_j = Σ_{k ∈ groups[j]} β_k · (z_k − xbar_z_k)이고, 후보는 area·floor·franchise·gu입니다(업종은 칸과 같아 0).
+4. 방향을 정합니다. 사용자 등급이 더 높으면 d_j > 0인 후보 중, 낮으면 d_j < 0인 후보 중 |d_j|가 가장 큰 특성을 고릅니다.
+5. 그 |d_j|가 0.1 미만이거나 후보가 없으면 `reason_feature=None`이고 대체 문장을 씁니다. 대체 문장은 "여러 조건이 조금씩 반영된 결과입니다"입니다.
+6. 테스트 fixture에는 손으로 계산한 정답을 넣습니다.
+
+### 4.3 호실 판정·확인 질문 (3.2)
+- 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 규칙 번호 순서로 붙입니다.
+- 규칙 2의 "이 호실 평균"은 `spots`에서 2015~2024년 개업 후 폐업한 업소만 써서 30.44일 단위로 계산합니다.
+
+---
+
+## 5. MCP 도구 (`mcp_server/`, 5.3)
+
+| 도구 | 인자 | 반환 |
+|---|---|---|
+| `site_report` | `address: str, floor: int, area: float, industry: str, franchise: bool` | `render_report(apply_tier(run(...), "member"))`의 섹션 문장. 코드값·숫자·템플릿 문장만 |
+| `get_spot_history` | `address: str, floor: int, area: float` | `SpotHistory` 요약(level, n_closed, mean_months, since_year, has_open_business, entries의 업종·연월·개월) |
+
+- 인자는 모두 `validate_input`을 거칩니다.
+- 주소는 1건만 받습니다.
+- 상호, 원주소, 카카오 원응답은 반환하지 않습니다.
+
+---
+
+## 6. 더미 산출물 (12/22~23 병렬 개발용)
+
+`python scripts/make_dummy_artifacts.py`를 실행하면 2절과 같은 스키마의 합성 파일을 `data/processed/dummy/`에 만듭니다. 업소 10곳, 칸 70개, 행정동 2개입니다.
+
+- backend와 frontend는 실제 산출물이 나오는 12/24 전까지 환경 변수 `SITE_DATA_DIR=data/processed/dummy`로 개발합니다.
+- 기본값은 `data/processed`입니다.
+- 더미 값은 의미가 없습니다. 화면에 나오는 수치로 판단하지 않습니다.
