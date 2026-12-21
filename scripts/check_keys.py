@@ -1,4 +1,4 @@
-"""Check that API keys in .env work. Prints only OK/FAIL with HTTP status and resultCode, never key values or response bodies."""
+"""Check that API keys in .env work. Prints only OK/FAIL with HTTP status, never key values or response bodies."""
 import os
 import sys
 from pathlib import Path

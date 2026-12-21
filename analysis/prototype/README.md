@@ -16,6 +16,8 @@
 | `spike_service.py` | 서비스 축소 모델(업종·자치구·면적·층·가맹) AUC 0.658, 개업 월 효과 확인 | 위와 같음 |
 | `spike_seoul_cross.py` | 2.2 중첩 모델 양방향 교차표 (동네 지표 모델 + 면적·층·가맹: 높음/낮음 2.5~2.7배, 가게 조건 모델 + 동네 지표: 88.9% 같은 등급). 결과는 `out/seoul_cross.json` | 위와 같음 |
 | `chart_seoul_cross.py` | 위 교차표 그림(`docs/img/seoul_vs_service.png`), `out/seoul_cross.json`을 읽어 그림 | `python chart_seoul_cross.py <출력 png>` |
+| `spike_drop_one.py` | 서비스 모델에서 특성 하나씩 빼기 (면적 −0.066, 가맹 −0.011, 업종·자치구·층 0.003 이하) | 위와 같음 |
+| `closed_duration.py` | 업종별 폐업 업소 평균 영업 기간 (확인 질문 규칙 2 기준값, 호프·치킨 40.0개월) | `python closed_duration.py <miniProject 경로>` |
 | `review_checks.py` | 검토 반영 수치: KM 16.2개월, 면적·업종 통제 +6.7%p, 양도 추정 1.1% | `miniProject`에서 `python review_checks.py` |
 
 `spike_model_*.py`는 앞 스크립트의 코드를 이어 붙여 만들었다. 의존 패키지: pandas, numpy, scikit-learn, scipy, pyproj, shapely, lifelines.

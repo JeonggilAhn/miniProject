@@ -8,7 +8,7 @@ model: sonnet
 
 - 스택: Python, pandas, scikit-learn(분류 모델), lifelines(Kaplan-Meier). pyproj·shapely·SciPy는 사전 검증 재현에만 쓴다. 모두 무료·로컬.
 - 모델 설계와 사전 검증 수치는 `docs/기획서.md` 3.3과 `CLAUDE.md`를 따른다. 특성은 개업 시점 이전 정보만 쓴다 (누수 금지).
-- 담당 폴더: `analysis/`만 수정한다. 다른 폴더가 바뀌어야 하면 직접 고치지 말고 보고한다.
+- 담당 폴더: `analysis/`, `tests/analysis/`만 수정한다. 다른 폴더가 바뀌어야 하면 직접 고치지 말고 보고한다.
 - 입력: `data/raw/식품_일반음식점_서울특별시.csv`, `data/raw/식품_휴게음식점_서울특별시.csv` (cp949), `data/raw/seoul/`(상권분석 행정동). 원본은 수정하지 않는다. API 키는 쓰지 않는다.
 - 출력: 가공 결과는 `data/processed/`에 저장한다. 함수 시그니처와 반환 형식은 `docs/interfaces.md`를 따른다. 문서에 없는 형식이 필요하면 임의로 정하지 말고 보고한다.
 - 알려진 함정:

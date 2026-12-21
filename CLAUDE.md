@@ -7,7 +7,7 @@
 - 방향 재정의(12/21): 서울시 상권분석서비스가 영역 분석·세부 업종·임대시세·건물별 점포이력 목록·템플릿 리포트를 이미 제공함을 확인. 지도·동네 맥락 지표·업종 생존 곡선 비교는 만들지 않고 서울시 서비스로 링크 안내. 근거 실험(강사 재검토 후 공정 비교, `analysis/prototype/spike_fair.py`): 기본(업종·자치구·면적·층·월)에 동네 지표 +0.002, 자리 이력 +0.001(모두 유의하지 않음), 가맹 +0.011. 업종×면적 표만으로 AUC 0.645 vs 서비스 모델 0.661. → 기능 ① 같은 조건 업소 실측 폐업률(중심) + 모델 등급·생존 곡선(보조), ② 호실 이력 요약은 사실 정보(층 기준과 폐업 횟수 44% 다름, 위험 신호는 같음 29.3% vs 30.2%). 반사실 등급("면적이 50㎡였다면")은 쓰지 않고 다른 조건의 과거 실측치만 보여준다. 첫 비교(spike_vs_seoul.py, 0.570 vs 0.661)는 면적 유무가 섞여 불공정해 폐기. 폐업 예측 모델 자체는 선행 연구(2018 서울 치킨집)가 있어 새롭다고 내세우지 않는다.
 - 범위 결정(12/21 검토 반영): 로컬 시연 전용(MCP stdio, 공개 배포 없음). 상호는 화면·리포트에 표시하지 않음. 리포트는 템플릿 문장만(LLM 문장 없음), Groq는 자유 입력 → 폼 채우기 보조만. 상가정보 API, 비교 시나리오, LightGBM·SHAP·물가·지하철은 범위 밖.
 - 모델 확정(12/21): 라벨 = 개업 후 2년 내 폐업, 시간 분할(학습 2021-04~2023, 테스트 2024). 모델 = 로지스틱 회귀. 특성 = 업종·자치구·면적(로그)·층·가맹 여부 5개 (CTO 재검토 12/21: 폼 입력과 일치, 가맹은 학습 때 상호 5곳↑ 추정·서비스는 사용자 입력). 개업 월·같은 자리 이력·지점 특성은 효과 없고 지점은 학습/서비스 시점 불일치라 뺌. 등급 경계는 학습 구간 예측값 3분위로 고정, 서비스는 학습 구간 모델 그대로(2024 재학습 안 함). 생존 곡선은 Cox 대신 같은 조건 칸(업종×면적 5구간×지상/지하 = 70칸) Kaplan-Meier 표를 오프라인 계산. 사전 검증(축소 모델, `analysis/prototype/spike_service.py`) AUC 0.658 [0.646~0.671], "높음" 등급 실제 폐업률 37.7% (평균의 1.53배). 호실 판정 온라인 규칙·주소 왕복 측정은 기획서 3.2. MCP 도구는 `site_report`, `get_spot_history` 2개. Groq 자유 입력은 12/24 이후 여유 시, 12/28 오전까지 기준 미달이면 제외. 12/25~27은 작업 안 함.
-- 면담 반영(12/21): 서울시 대비 차이는 중첩 모델 교차표로 수치화(동네 지표 모델 등급 안에서 면적·층·가맹을 더하면 높음/낮음 2.5~2.7배, 반대로 가게 조건 모델에 동네 지표를 더하면 88.9%가 같은 등급. `spike_seoul_cross.py` → `out/seoul_cross.json`, 기획서 2.2. "서울시 등급"이라 부르지 않음). 매출은 공공데이터만(서울시 추정매출 2025Q3~2026Q2 4분기 평균, 행정동 코드는 카카오 `h_code[:8]` + 개편 코드 매핑.). 산출물은 `sales_dong.parquet`. 공정위 브랜드 매출은 별도 키가 필요한 외부 연계 API라 제외(12/21), 키는 카카오·Groq 2종뿐이고 공공데이터포털 키는 쓰지 않음. 흐름은 `SiteResult → apply_tier → render_report`. 보안 검토 반영: 최소 점포 수는 구성 칸마다 분기 최소 3곳. 유료 일괄 리포트 없음. 시연 모드는 주소를 자치구·층까지만. 토글 이름 "보기 전환(시연)". `scripts/check_keys.py`는 카카오·Groq만 점검, HTTP 코드만 출력(12/21). 가게명별 매출(오픈업 등)은 공개 API 없고 동의 논란이라 안 씀. ③ 매출 패널은 보조 기능(문제 정의 밖, "동네·업종 평균, 영업 중 점포 기준, 수익 아님" 표시). 비즈니스 모델은 기획서 7장 설계 가설(tier는 상세도 기준, 중개사는 고객 제외) + `core/`의 `apply_tier(result, tier)`와 사이드바 토글만(계정 저장 없음). 건물주 광고는 넣지 않음. 매출 패널·tier는 일정 미배치(12/24 마일스톤 밖).
+- 면담 반영(12/21): 서울시 대비 차이는 중첩 모델 교차표로 수치화(동네 지표 모델 등급 안에서 면적·층·가맹을 더하면 높음/낮음 2.5~2.7배, 반대로 가게 조건 모델에 동네 지표를 더하면 88.9%가 같은 등급. `spike_seoul_cross.py` → `out/seoul_cross.json`, 기획서 2.2. "서울시 등급"이라 부르지 않음). 매출은 공공데이터만(서울시 추정매출 2025Q3~2026Q2 4분기 평균, 행정동 코드는 카카오 `h_code[:8]` + 개편 코드 매핑.). 산출물은 `sales_dong.parquet`. 공정위 브랜드 매출은 별도 키가 필요한 외부 연계 API라 제외(12/21), 키는 카카오·Groq 2종뿐이고 공공데이터포털 키는 쓰지 않음. 흐름은 `SiteResult → apply_tier → render_report`. 보안 검토 반영: 최소 점포 수는 구성 칸마다 분기 최소 3곳. 유료 일괄 리포트 없음. 시연 모드는 주소를 자치구·층까지만. 토글 이름 "보기 전환(시연)". `scripts/check_keys.py`는 카카오·Groq만 점검, HTTP 코드만 출력(12/21). 가게명별 매출(오픈업 등)은 공개 API 없고 동의 논란이라 안 씀. ③ 매출 패널은 보조 기능(문제 정의 밖, "동네·업종 평균, 영업 중 점포 기준, 수익 아님" 표시). 비즈니스 모델은 기획서 7장 설계 가설(tier는 상세도 기준, 중개사는 고객 제외) + `core/`의 `apply_tier(result, tier)`와 사이드바 토글만(계정 저장 없음). 건물주 광고는 넣지 않음. 매출 패널·tier는 12/28에 배치(12/24 마일스톤 밖, 12/28 오전까지 못 끝내면 설계만 발표). 최종 점검(12/21) 반영: 확인 질문 규칙 2는 폐업 업소끼리 평균 비교(`closed_duration.py`), "면적·가맹이 가장 크게 가름"은 특성 하나씩 빼기로 확인(`spike_drop_one.py`), 사용자 테스트는 회원 화면. CTO 최종 점검 반영: 엇갈림은 모델 안에서 비교(칸 평균 예측 vs 사용자 예측, 이유 후보 면적·층·가맹·자치구), 12/28 일은 12/22(interfaces에 SiteResult·apply_tier)·12/23(sales_dong 빌드·매핑 검증·명세 확인)·12/24(apply_tier 항등 연결)로 나눔, Groq는 12/24 종료 시 미착수면 제외.
 - 보안 결정(12/21 재검토): Streamlit은 `.streamlit/config.toml`로 127.0.0.1에만 바인딩. 런타임 키는 카카오·Groq 2종(공공데이터 키 제외). 상호는 서비스용 파일·리포트·캐시·MCP 응답 어디에도 넣지 않음(오프라인에서 플래그만). 현재 영업 중 업소는 "있음"만 표시. 입력 검증은 `core/` 경계 함수 하나에서 폼·MCP·Groq 공통. MCP 반환값은 코드값·숫자·템플릿 문장만. 데모 캐시는 데모 주소 5건의 파생 값만, 파일명은 키 해시. 상세는 기획서 5.6.
 
 ## 오케스트레이션 (메인 → 서브)
@@ -16,10 +16,10 @@
 - 서브에이전트와 담당 폴더. 각자 자기 폴더만 수정한다.
   | 에이전트 | 폴더 | 담당 |
   |---|---|---|
-  | data-analyst | `analysis/` | CSV 정제, 같은 자리 매칭, 생존분석 |
-  | backend | `core/`, `mcp_server/` | 온라인 파이프라인(주소 매칭·예측·템플릿 리포트), 카카오·Groq 연동, FastMCP 래퍼 |
-  | frontend | `app/` | Streamlit 화면 |
-- `docs/`, `CLAUDE.md`, `.claude/`는 메인만 수정한다.
+  | data-analyst | `analysis/`, `tests/analysis/` | CSV 정제, 같은 자리 매칭, 생존분석, 매출 참고 표 |
+  | backend | `core/`, `mcp_server/`, `skills/`, `scripts/build_demo_cache.py`, `tests/core/` | 온라인 파이프라인(주소 매칭·예측·템플릿 리포트·`apply_tier`), 카카오·Groq 연동, FastMCP 래퍼, skill, 데모 캐시 |
+  | frontend | `app/`, `tests/app/` | Streamlit 화면 |
+- `docs/`, `CLAUDE.md`, `.claude/`, `hooks/`, `.claude-plugin/`, `scripts/check_keys.py`는 메인만 수정한다.
 - 서브에이전트는 이 폴더(`miniProject`)에서 Claude Code를 시작해야 로드된다.
 - 서브는 커밋·패키지 설치를 하지 않는다. 메인이 보고(바뀐 파일·실행 방법·검증 결과·남은 문제)를 검토한 뒤 커밋하고 `requirements.txt`를 갱신한다.
 - 기획서·설계서 확정 전 검토 순서: `instructor`(문제 정의·근거) → `cto`(기술) → `security`(보안). 셋 다 전역 에이전트(`~/.claude/agents/`)이며 읽기 전용이다.
@@ -37,7 +37,7 @@
 ## 진행 상황 (다음 세션은 여기부터)
 
 - 12/21: 기획서 완성, 검토 3회(instructor·cto·security) 반영, `feat/기획서` push. PR은 사용자가 웹에서 생성.
-- 12/22 할 일: ① `analysis/prototype/`의 사전 검증 코드를 `analysis/` 정식 모듈로 옮겨 기획서 수치(AUC 0.661 등) 재현(축소 모델 0.658, 행정동 필터 없이도 재측정) ② `docs/interfaces.md`(더미 모델·더미 parquet 스키마 포함) 확정 ③ `requirements.txt`(버전 고정: pandas, scikit-learn, pyarrow, lifelines, streamlit, mcp. pyproj·shapely·scipy는 재현용), `.env.example`, `.claude/settings.json`(permissions.deny: 키 파일 Read·Edit·Write, `.claude/settings.json`·`hooks/**` Edit·Write, `git add -f`·`git commit`·`git push`)·보안 hook(감시 `Read|Grep|Glob|Bash|PowerShell|Edit|Write`, `.env.example` 허용)·pre-commit·`.streamlit/config.toml` 생성 후 우회 명령으로 차단 시험. settings·hooks는 잠근 뒤 사용자가 직접 수정. 일정 상세는 기획서 1장·5.4.
+- 12/22 할 일: ① `analysis/prototype/`의 사전 검증 코드를 `analysis/` 정식 모듈로 옮겨 기획서 수치(AUC 0.661 등) 재현(축소 모델 0.658, 행정동 필터 없이도 재측정) ② `docs/interfaces.md`(더미 모델·더미 parquet 스키마 포함) 확정 ③ `requirements.txt`(버전 고정: pandas, scikit-learn, pyarrow, requests, lifelines, streamlit, mcp. pyproj·shapely·scipy는 재현용), `.env.example`, `.claude/settings.json`(permissions.deny: 키 파일 Read·Edit·Write, `.claude/settings*.json`·`hooks/**`·`scripts/check_keys.py` Edit·Write, `git add -f`·`git push`. `git commit`은 ask)·보안 hook(감시 `Read|Grep|Glob|Bash|PowerShell|Edit|Write`, `.env.example` 허용)·pre-commit·`.streamlit/config.toml` 생성 후 우회 명령으로 차단 시험. settings·hooks는 잠근 뒤 사용자가 직접 수정. 일정 상세는 기획서 1장·5.4.
 - 일정과 범위는 `docs/기획서.md` 1절 일정, 5.4절 표를 따른다. 12/24 마일스톤: 주소 → 같은 자리 이력 → 위험 등급이 화면에서 끝까지 동작.
 - 결정 배경(왜 CV를 뺐는지, 왜 2년 라벨·로지스틱인지)은 기획서 7절 "개발 히스토리"에 있다. 주제는 유지하기로 확정(모델 AUC 0.66 한계는 받아들이고 검증 과정을 강점으로).
 
