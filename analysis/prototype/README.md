@@ -11,6 +11,9 @@
 | `spike_model_final.py` | 서비스 모델 AUC 0.661, 신뢰구간, 학습 구간 등급 경계 | 위와 같음 |
 | `spike_model_more.py` | 학습 기간 확대·다중이용업소·상호 텍스트 실험 (최대 0.670) | 위와 같음 |
 | `spike_cox.py` | Cox 생존 모델 비교 | 위와 같음 |
+| `spike_vs_seoul.py` | 첫 동네 지표 비교 (면적 유무가 섞여 불공정, 기록용) | 위와 같음 |
+| `spike_fair.py` | 3.3 한 가지씩 바꾼 비교, 면적표 vs 모델, 면적 구간 내 등급, 같은 층 vs 같은 호실 | 위와 같음 |
+| `spike_service.py` | 서비스 축소 모델(업종·자치구·면적·층·가맹) AUC 0.658, 개업 월 효과 확인 | 위와 같음 |
 | `review_checks.py` | 검토 반영 수치: KM 16.2개월, 면적·업종 통제 +6.7%p, 양도 추정 1.1% | `miniProject`에서 `python review_checks.py` |
 
 `spike_model_*.py`는 앞 스크립트의 코드를 이어 붙여 만들었다. 의존 패키지: pandas, numpy, scikit-learn, scipy, pyproj, shapely, lifelines.
