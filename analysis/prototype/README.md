@@ -1,0 +1,16 @@
+# 사전 검증 스크립트 (12/18~12/21, 기획서 수치의 출처)
+
+기획서 2절·3.3의 수치를 만든 탐색용 코드다. 정리되지 않았으며, 12/22에 data-analyst가 `analysis/`의 정식 모듈로 옮긴 뒤 이 폴더는 지운다.
+
+| 파일 | 만든 수치 | 실행 |
+|---|---|---|
+| `spike_km.py` | 2.1 업종별 Kaplan-Meier 생존율 | `python spike_km.py <일반음식점.csv> <휴게음식점.csv>` |
+| `spike_overlap.py` | 2.2·2.3 같은 자리 415곳, 1,428곳 중 37.5% | 위와 같음 |
+| `spike_model_dong.py` | EPSG:5174 확정, 행정동 판정, 상권 지표 포함 모델 (3년·2년 라벨) | `python spike_model_dong.py <miniProject 경로>` |
+| `spike_model_point.py` | 지점 특성 추가 모델 | 위와 같음 |
+| `spike_model_final.py` | 서비스 모델 AUC 0.661, 신뢰구간, 학습 구간 등급 경계 | 위와 같음 |
+| `spike_model_more.py` | 학습 기간 확대·다중이용업소·상호 텍스트 실험 (최대 0.670) | 위와 같음 |
+| `spike_cox.py` | Cox 생존 모델 비교 | 위와 같음 |
+| `review_checks.py` | 검토 반영 수치: KM 16.2개월, 면적·업종 통제 +6.7%p, 양도 추정 1.1% | `miniProject`에서 `python review_checks.py` |
+
+`spike_model_*.py`는 앞 스크립트의 코드를 이어 붙여 만들었다. 의존 패키지: pandas, numpy, scikit-learn, scipy, pyproj, shapely, lifelines.

@@ -31,6 +31,13 @@
   - 행정동 경계: `data/raw/geo/HangJeongDong_ver20261001.geojson` (WGS84). `adm_cd2` 앞 8자리 = 상권 `행정동_코드`. 상권 데이터의 상일동(11740520), 일원2동(11680740), 용신동(11230536)은 개편으로 경계에 없음 → 수동 매핑. 출처 표시 필수(통계청 SGIS, vuski/admdongkor, CC BY 4.0).
 - API 키 점검: `python scripts/check_keys.py` (키 값은 출력하지 않음).
 
+## 진행 상황 (다음 세션은 여기부터)
+
+- 12/21: 기획서 완성, 검토 3회(instructor·cto·security) 반영, `feat/기획서` push. PR은 사용자가 웹에서 생성.
+- 12/22 할 일: ① `analysis/prototype/`의 사전 검증 코드를 `analysis/` 정식 모듈로 옮겨 기획서 수치(AUC 0.661 등) 재현 ② `docs/interfaces.md` 확정 ③ `requirements.txt`(버전 고정: pandas, scikit-learn, scipy, pyproj, shapely, lifelines, streamlit, folium, mcp), `.env.example`, `.claude/settings.json`(permissions.deny) 생성 ④ Groq 무료 모델 2~3개 비교 준비.
+- 일정과 범위는 `docs/기획서.md` 1절 일정, 5.4절 표를 따른다. 12/24 마일스톤: 주소 → 같은 자리 이력 → 위험 등급이 화면에서 끝까지 동작.
+- 결정 배경(왜 CV를 뺐는지, 왜 2년 라벨·로지스틱인지)은 기획서 7절 "개발 히스토리"에 있다. 주제는 유지하기로 확정(모델 AUC 0.66 한계는 받아들이고 검증 과정을 강점으로).
+
 ## 실행 방법
 
 - TBD (스택 확정 후 작성)
