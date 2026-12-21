@@ -53,6 +53,7 @@
 - 더미 산출물: `python scripts/make_dummy_artifacts.py` → `data/processed/dummy/`. 실제 산출물 전까지 `SITE_DATA_DIR=data/processed/dummy`로 개발 (`docs/interfaces.md` 6절)
 - 사전 검증 수치 재현: `python -m analysis.reproduce`
 - 테스트: `pytest tests/`
+- 보안 설정(12/21 적용): `.claude/settings.json`(deny·commit ask·PreToolUse hook `hooks/guard.py`). pre-commit은 clone 후 한 번 `git config core.hooksPath hooks`로 켠다. settings·`hooks/`·`scripts/check_keys.py`·`.gitattributes`는 잠겨 있어 사용자가 직접 수정한다. 원격 반영(push)은 사용자가 직접 한다. hook은 명령 문자열에 `.env`·`git push` 같은 토큰만 있어도 막는다(오탐 감수).
 
 ## 브랜치 규칙
 

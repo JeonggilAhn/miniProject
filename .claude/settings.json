@@ -1,0 +1,56 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.*.local)",
+      "Read(**/.env.production)",
+      "Read(**/.env.development)",
+      "Read(**/secrets.toml)",
+      "Read(**/secrets/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Edit(**/.env)",
+      "Edit(**/.env.local)",
+      "Edit(**/.env.*.local)",
+      "Edit(**/.env.production)",
+      "Edit(**/.env.development)",
+      "Edit(**/secrets.toml)",
+      "Edit(**/secrets/**)",
+      "Edit(~/.ssh/**)",
+      "Edit(~/.aws/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/hooks/**)",
+      "Edit(/scripts/check_keys.py)",
+      "Edit(/.gitattributes)",
+      "Bash(git push*)",
+      "Bash(git add -f*)",
+      "Bash(git add --force*)",
+      "Bash(git commit --no-verify*)",
+      "Bash(git config core.hooksPath*)",
+      "PowerShell(git push*)",
+      "PowerShell(git add -f*)",
+      "PowerShell(git add --force*)"
+    ],
+    "ask": [
+      "Bash(git commit*)",
+      "PowerShell(git commit*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash|PowerShell|Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/hooks/guard.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
