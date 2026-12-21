@@ -19,9 +19,15 @@
   | data-analyst | `analysis/`, `tests/analysis/` | CSV 정제, 같은 자리 매칭, 생존분석, 매출 참고 표 |
   | backend | `core/`, `mcp_server/`, `skills/`, `scripts/build_demo_cache.py`, `tests/core/` | 온라인 파이프라인(주소 매칭·예측·템플릿 리포트·`apply_tier`), 카카오·Groq 연동, FastMCP 래퍼, skill, 데모 캐시 |
   | frontend | `app/`, `tests/app/` | Streamlit 화면 |
-- `docs/`, `CLAUDE.md`, `.claude/`, `hooks/`, `.claude-plugin/`, `scripts/check_keys.py`는 메인만 수정한다.
+- `docs/`, `CLAUDE.md`, `.claude/`, `hooks/`, `.claude-plugin/`, `scripts/check_keys.py`, `scripts/make_dummy_artifacts.py`, `requirements.txt`는 메인만 수정한다.
 - 서브에이전트는 이 폴더(`miniProject`)에서 Claude Code를 시작해야 로드된다.
 - 서브는 커밋·패키지 설치를 하지 않는다. 메인이 보고(바뀐 파일·실행 방법·검증 결과·남은 문제)를 검토한 뒤 커밋하고 `requirements.txt`를 갱신한다.
+- 개발 진행 방식(12/21 확정):
+  - 브랜치는 마일스톤 단위로 `main`에서 딴다: `feat/setup`(12/22) → `feat/mvp`(12/23~24) → `feat/sales-tier`(12/28). worktree는 쓰지 않는다(서브 담당 폴더가 겹치지 않음).
+  - 12/22는 순차(메인이 `interfaces.md`·더미·보안 설정, data-analyst가 이관), 12/23부터 서브 3개를 병렬로 돌린다.
+  - 커밋은 서브 보고 1건마다 메인이 검토·테스트 후 그 폴더만 커밋한다(커밋마다 사용자 승인). PR·머지는 마일스톤마다 사용자가 하고, PR 문구는 메인이 준비한다.
+  - 서브가 인터페이스 변경을 보고하면 메인이 `interfaces.md`와 더미를 고치고 영향받는 서브에만 알린다.
+  - 보안 설정 적용 후 `git push`는 deny라 사용자가 직접 한다(`! git push -u origin feat/...`).
 - 기획서·설계서 확정 전 검토 순서: `instructor`(문제 정의·근거) → `cto`(기술) → `security`(보안). 셋 다 전역 에이전트(`~/.claude/agents/`)이며 읽기 전용이다.
 
 ## 데이터
@@ -43,7 +49,11 @@
 
 ## 실행 방법
 
-- TBD (스택 확정 후 작성)
+- 패키지: `pip install -r requirements.txt` (mcp는 12/24에 추가)
+- 더미 산출물: `python scripts/make_dummy_artifacts.py` → `data/processed/dummy/`. 실제 산출물 전까지 `SITE_DATA_DIR=data/processed/dummy`로 개발 (`docs/interfaces.md` 6절)
+- 사전 검증 수치 재현: `python -m analysis.reproduce`
+- 테스트: `pytest tests/`
+- 보안 설정(12/21 적용): `.claude/settings.json`(deny·commit ask·PreToolUse hook `hooks/guard.py`). pre-commit은 clone 후 한 번 `git config core.hooksPath hooks`로 켠다. settings·`hooks/`·`scripts/check_keys.py`·`.gitattributes`는 잠겨 있어 사용자가 직접 수정한다. 원격 반영(push)은 사용자가 직접 한다. hook은 명령 문자열에 `.env`·`git push` 같은 토큰만 있어도 막는다(오탐 감수).
 
 ## 브랜치 규칙
 
