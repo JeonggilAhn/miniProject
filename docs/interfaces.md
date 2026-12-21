@@ -310,6 +310,6 @@ class Report:
 
 `python scripts/make_dummy_artifacts.py`를 실행하면 2절과 같은 스키마의 합성 파일을 `data/processed/dummy/`에 만듭니다. 업소 10곳, 칸 70개, 행정동 2개입니다.
 
-- backend와 frontend는 실제 산출물이 나오는 12/24 전까지 환경 변수 `SITE_DATA_DIR=data/processed/dummy`로 개발합니다.
+- backend와 frontend는 실제 산출물이 나오는 12/23 전까지 환경 변수 `SITE_DATA_DIR=data/processed/dummy`로 개발합니다.
 - 기본값은 `data/processed`입니다.
 - 더미 값은 의미가 없습니다. 화면에 나오는 수치로 판단하지 않습니다.

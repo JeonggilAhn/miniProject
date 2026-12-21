@@ -43,8 +43,10 @@
 ## 진행 상황 (다음 세션은 여기부터)
 
 - 12/21: 기획서 완성, 검토 3회(instructor·cto·security) 반영, `feat/기획서` push. PR은 사용자가 웹에서 생성.
-- 12/22 할 일: ① `analysis/prototype/`의 사전 검증 코드를 `analysis/` 정식 모듈로 옮겨 기획서 수치(AUC 0.661 등) 재현(축소 모델 0.658, 행정동 필터 없이도 재측정) ② `docs/interfaces.md`(더미 모델·더미 parquet 스키마 포함) 확정 ③ `requirements.txt`(버전 고정: pandas, scikit-learn, pyarrow, requests, lifelines, streamlit, mcp. pyproj·shapely·scipy는 재현용), `.env.example`, `.claude/settings.json`(permissions.deny: 키 파일 Read·Edit·Write, `.claude/settings*.json`·`hooks/**`·`scripts/check_keys.py` Edit·Write, `git add -f`·`git push`. `git commit`은 ask)·보안 hook(감시 `Read|Grep|Glob|Bash|PowerShell|Edit|Write`, `.env.example` 허용)·pre-commit·`.streamlit/config.toml` 생성 후 우회 명령으로 차단 시험. settings·hooks는 잠근 뒤 사용자가 직접 수정. 일정 상세는 기획서 1장·5.4.
-- 일정과 범위는 `docs/기획서.md` 1절 일정, 5.4절 표를 따른다. 12/24 마일스톤: 주소 → 같은 자리 이력 → 위험 등급이 화면에서 끝까지 동작.
+- 12/21 오후: 12/22 할 일(아래 ①~③)을 당겨 끝냄. `feat/setup` push 완료, PR은 사용자가 올림. 재현 결과 AUC 0.658(행정동 필터 없이도 0.658), 등급 14.8/21.9/37.7%.
+- 일정 재배치(12/21 결정, 기획서 1장·5.4는 12/22에 반영): 12/22~23 = 기존 12/23~24 일(서브 3개 병렬, `feat/mvp`, 12/23 종료 시 마일스톤), 12/24 = 매출 패널·tier(`feat/sales-tier`), 12/28 = **검증 고도화**(판정 검수 30건·주소 왕복 200건·서울시 화면 대조 결과를 기획서·발표 수치로 확정) + 성공 기준 측정·데모 캐시·발표. 새 기능 추가 없음(두 매물 비교·Groq 확정은 안 함). 토큰 절약: 서브 병렬은 하루 1~2회, 강사·CTO·보안 검토는 12/28 최종 1회, 자잘한 수정은 메인이 직접.
+- (완료) 12/22 할 일: ① `analysis/prototype/`의 사전 검증 코드를 `analysis/` 정식 모듈로 옮겨 기획서 수치(AUC 0.661 등) 재현(축소 모델 0.658, 행정동 필터 없이도 재측정) ② `docs/interfaces.md`(더미 모델·더미 parquet 스키마 포함) 확정 ③ `requirements.txt`(버전 고정: pandas, scikit-learn, pyarrow, requests, lifelines, streamlit, mcp. pyproj·shapely·scipy는 재현용), `.env.example`, `.claude/settings.json`(permissions.deny: 키 파일 Read·Edit·Write, `.claude/settings*.json`·`hooks/**`·`scripts/check_keys.py` Edit·Write, `git add -f`·`git push`. `git commit`은 ask)·보안 hook(감시 `Read|Grep|Glob|Bash|PowerShell|Edit|Write`, `.env.example` 허용)·pre-commit·`.streamlit/config.toml` 생성 후 우회 명령으로 차단 시험. settings·hooks는 잠근 뒤 사용자가 직접 수정. 일정 상세는 기획서 1장·5.4.
+- 일정과 범위는 `docs/기획서.md` 1절 일정, 5.4절 표를 따른다. 12/23 마일스톤(12/21 재배치): 주소 → 같은 자리 이력 → 위험 등급이 화면에서 끝까지 동작.
 - 결정 배경(왜 CV를 뺐는지, 왜 2년 라벨·로지스틱인지)은 기획서 7절 "개발 히스토리"에 있다. 주제는 유지하기로 확정(모델 AUC 0.66 한계는 받아들이고 검증 과정을 강점으로).
 
 ## 실행 방법
