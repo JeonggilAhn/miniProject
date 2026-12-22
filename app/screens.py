@@ -29,6 +29,7 @@ HISTORY_TITLE = {
 }
 CLOSED_PREFIX = {"spot": "", "floor": "같은 층 ", "building": "건물 "}
 AREA_TOL = 0.15
+AREA_DEFAULT = 30.0
 UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
 TENURE_LABEL = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다."
@@ -233,7 +234,9 @@ def render_form() -> dict | None:
                                     key="addr_input")
             st.caption("주소는 카카오로 전송됩니다. 이름·연락처 등 개인정보는 입력하지 마세요.")
             floor = st.number_input("층 (지하 1층은 -1)", min_value=-3, max_value=50, value=1, step=1)
-            st.session_state.setdefault("area_input", 30.0)
+            if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
+                st.session_state["area_input"] = st.session_state.pop("area_pending")
+            st.session_state.setdefault("area_input", AREA_DEFAULT)
             area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, step=1.0, key="area_input",
                                    help="계약서·건축물대장의 영업장 면적 기준. 같은 호실 판정은 이 값의 ±15%로 합니다.")
             industry = st.pills("업종", INDUSTRIES, selection_mode="single", default=INDUSTRIES[0],
@@ -241,6 +244,9 @@ def render_form() -> dict | None:
             franchise = st.segmented_control("가맹점 여부", ("아니오", "예"), selection_mode="single",
                                              default="아니오", key="franchise_btn")
             submitted = st.form_submit_button("분석", type="primary", width="stretch")
+        if st.session_state.get("area_reset_note"):
+            st.caption(f"새 주소라 앞 주소에서 가져온 면적 대신 기본값 {AREA_DEFAULT:g}㎡로 분석했습니다. "
+                       "계약서 면적으로 바꿔 다시 분석하세요.")
     raw = {
         "address": address,
         "floor": int(floor),
@@ -254,12 +260,27 @@ def render_form() -> dict | None:
     again = st.session_state.pop("reanalyze", False)  # 면적 안내 버튼이 켠 값
     if not submitted and not again:
         return None
+    st.session_state["area_reset_note"] = False
+    if submitted and stale_auto_area(raw["address"], raw["area"]):
+        # 앞 주소의 기록 면적이 새 주소에 그대로 쓰이지 않게 기본값으로 되돌리고 다시 실행한다.
+        st.session_state.pop("area_auto", None)
+        st.session_state["area_pending"] = AREA_DEFAULT
+        st.session_state["area_reset_note"] = True
+        st.session_state["reanalyze"] = True
+        st.rerun()
     return raw
+
+
+def stale_auto_area(address: str, area: float) -> bool:
+    """'○㎡로 다시 분석'으로 채운 면적이 그대로인 채 주소만 바뀌었으면 True."""
+    auto = st.session_state.get("area_auto")
+    return bool(auto) and str(address).strip() != auto[0] and abs(float(area) - auto[1]) < 1e-9
 
 
 def set_area_and_reanalyze(area: float) -> None:
     """면적 칸을 바꾸고 다음 실행에서 분석을 다시 한다 (버튼 콜백)."""
     st.session_state["area_input"] = min(max(float(area), 5.0), 1000.0)
+    st.session_state["area_auto"] = (st.session_state.get("form_addr", ""), st.session_state["area_input"])
     st.session_state["reanalyze"] = True
 
 

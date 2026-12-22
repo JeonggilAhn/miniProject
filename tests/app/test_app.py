@@ -505,3 +505,24 @@ def test_divergence_banner():
     t = screens.divergence_banner(res)
     assert "'높음'으로" in t and "17.2%" in t and "실측치를 먼저" in t
     assert screens.divergence_banner(N(risk=N(grade="high", divergence=None), cohort=N(rate_2y=0.2))) is None
+
+
+def test_auto_area_resets_on_new_address():
+    at = _run("노원로 같은층")
+    at.button(key="reanalyze_1").click().run()
+    assert at.sidebar.number_input[1].value == 58.2
+    at.sidebar.text_input[0].set_value("노원로 1")
+    at.sidebar.button[0].click().run()
+    assert not at.exception
+    assert at.sidebar.number_input[1].value == 30.0
+    assert at.session_state["outcome"].result.query.area == 30.0
+    assert any("기본값 30㎡로 분석했습니다" in c.value for c in at.sidebar.caption)
+
+
+def test_typed_area_kept_on_new_address():
+    at = _run("노원로 같은층")
+    at.button(key="reanalyze_1").click().run()
+    at.sidebar.text_input[0].set_value("노원로 1")
+    at.sidebar.number_input[1].set_value(45.0)
+    at.sidebar.button[0].click().run()
+    assert at.session_state["outcome"].result.query.area == 45.0
