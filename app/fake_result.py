@@ -57,6 +57,14 @@ def map_js_key():
 
 
 @dataclass(frozen=True)
+class AreaRate:
+    area_bin: str
+    n: int
+    rate_2y: Optional[float]
+    is_mine: bool
+
+
+@dataclass(frozen=True)
 class Cohort:
     industry: str
     area_bin: str
@@ -67,6 +75,7 @@ class Cohort:
     small_sample: bool
     survival: Optional[dict]
     timing: Optional[tuple]
+    by_area: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +121,9 @@ class SpotHistory:
     n_operator_changes: Optional[int] = None
     n_operator_changes_sure: Optional[int] = None
     operator_tenure_bin: Optional[str] = None
+    open_industry: Optional[str] = None
+    operator_scope: Optional[str] = None
+    floor_areas: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -219,6 +231,11 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         survival={12: 0.84, 24: 0.72, 36: 0.64},
         timing=(0.08, 0.09, 0.08, 0.07, 0.07, 0.06),
     )
+    mine = _area_bin(query.area)
+    cohort = replace(cohort, by_area=tuple(
+        AreaRate(b, n, r, b == mine) for b, n, r in (
+            ("<20", 640, 0.31), ("20~33", 2039, 0.28), ("33~50", 900, 0.24),
+            ("50~100", 420, 0.165), ("100+", 12, None))))
     if "표본" in addr:
         cohort = replace(cohort, n=12, small_sample=True, timing=None)
     risk = Risk(
@@ -229,19 +246,34 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
     if "이력없음" in addr:
         history = SpotHistory("none", 0, None, 40.0, None, False, None)
     else:
+        is_open = "영업중" in addr
         history = SpotHistory(
-            "spot", 3, 8.4, 40.0, 2017, "영업중" in addr,
+            "spot", 3, 8.4, 40.0, 2017, is_open,
             (
                 HistoryEntry("업소 A", "일식", "2017-03", "2017-09", 5.6),
                 HistoryEntry("업소 B", query.industry, "2018-01", "2018-11", 10.3),
                 HistoryEntry("업소 C", query.industry, "2019-02", "2019-11", 9.4),
             ),
+            open_industry="중국식" if is_open and "업종미상" not in addr else None,
         )
-    if "교체" in addr and history.level != "none":
-        history = replace(history, operator_info="matched", n_operator_changes=4,
-                          n_operator_changes_sure=2, operator_tenure_bin="1to3y")
+    if history.level != "none":
+        if "건물" in addr:
+            history = replace(history, level="building")
+        elif "같은층" in addr:
+            history = replace(history, level="floor", floor_areas=(40.0, 58.2))
+        if "교체" in addr and history.level != "building":
+            history = replace(history, operator_info="matched", n_operator_changes=4,
+                              n_operator_changes_sure=2, operator_tenure_bin="1to3y",
+                              operator_scope="floor" if history.level == "floor" else "spot")
+        elif "미연결" in addr and history.level != "building" and history.has_open_business:
+            history = replace(history, operator_info="unlinked")
+    n_op = history.n_operator_changes or 0
+    q1_parts = [f"업소 {history.n_closed}곳이 문을 닫았"]
+    if n_op:
+        q1_parts.append(f"지금 인허가로 운영자가 {n_op}번 바뀌었")
     questions = (
-        Question(1, "이 호실에서 업소 3곳이 문을 닫았습니다. 닫은 이유를 임대인·중개사에게 확인하세요."),
+        Question(1, f"이 호실에서 {'고, '.join(q1_parts)}습니다. "
+                    "바뀐 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요."),
         Question(2, "직전 업소도 같은 업종이었습니다. 남은 설비와 권리금 조건을 확인하세요."),
         Question(3, "참고: 50~100㎡는 과거 2년 안에 16.5% 폐업 (조건을 바꾸면 위험이 줄어든다는 뜻은 아님)."),
     )

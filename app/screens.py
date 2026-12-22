@@ -18,12 +18,24 @@ INDUSTRY_ICON = {"한식": "🍚", "분식": "🍢", "경양식": "🍝", "일�
 # Aqua Splash 근사 #85CED1 은 면(막대·배경)에만, 선·글자는 흰 배경 대비 4.5:1 이상인 진한 톤.
 AQUA = "#85CED1"
 CHART_COLOR = "#2A8A91"
-LEVEL_LABEL = {"spot": "이 호실 기준", "floor": "같은 층 기준", "building": "건물 단위 기준", "none": "기록 없음"}
+PRIMARY = "#1F6F75"
+LEVEL_LABEL = {"spot": "이 호실 기준", "floor": "같은 층 기준 (호실 확정 아님)",
+               "building": "같은 건물 기준 (층·호실 확정 아님)", "none": "기록 없음"}
+HISTORY_TITLE = {
+    "spot": "이 호실을 거쳐 간 업소",
+    "floor": "같은 층을 거쳐 간 업소 (호실 확정 아님)",
+    "building": "같은 건물을 거쳐 간 업소 (층·호실 확정 아님)",
+    "none": "기록 없음",
+}
+CLOSED_PREFIX = {"spot": "", "floor": "같은 층 ", "building": "건물 "}
+AREA_TOL = 0.15
+UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
 TENURE_LABEL = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다."
 MAP_NOTICE = "지도를 움직이거나 클릭하면 보는 위치가 카카오로 전송됩니다."
 SEOUL_CENTER = (37.5665, 126.9780)
-CARD_HEIGHT = 300
+CARD_HEIGHT = 330
+DIVERGENCE_SHORT = "등급은 모델 추정이라 실측치와 다를 수 있습니다. 실측치를 먼저 보세요."
 DIVERGENCE_NOTE = ("등급은 자치구·면적·층·가맹까지 반영한 모델 추정이라 같은 조건 실측치와 다를 수 있습니다. "
                    "판단은 왼쪽 실측치를 먼저 보세요.")
 
@@ -38,7 +50,7 @@ def survival_chart(df: pd.DataFrame) -> alt.LayerChart:
         tooltip=["개업 후", alt.Tooltip("생존 비율:Q", format=".1%")],
     )
     line = base.mark_line(point=alt.OverlayMarkDef(size=60, color=CHART_COLOR), color=CHART_COLOR, strokeWidth=2)
-    text = base.mark_text(dy=-12, fontSize=12, color="#333").encode(text=alt.Text("생존 비율:Q", format=".0%"))
+    text = base.mark_text(dy=-12, fontSize=12, color="#1B2A2C").encode(text=alt.Text("생존 비율:Q", format=".0%"))
     return (line + text).properties(height=260)
 
 
@@ -50,7 +62,7 @@ def timing_chart(df: pd.DataFrame) -> alt.LayerChart:
         tooltip=["구간", alt.Tooltip("폐업 비율:Q", format=".1%")],
     )
     bars = base.mark_bar(color=AQUA, stroke=CHART_COLOR, strokeWidth=1, cornerRadiusTopLeft=4, cornerRadiusTopRight=4, size=36)
-    text = base.mark_text(dy=-8, fontSize=12, color="#333").encode(text=alt.Text("폐업 비율:Q", format=".1%"))
+    text = base.mark_text(dy=-8, fontSize=12, color="#1B2A2C").encode(text=alt.Text("폐업 비율:Q", format=".1%"))
     return (bars + text).properties(height=240)
 
 
@@ -92,7 +104,7 @@ FEATURE_LABEL = {"industry": "업종", "gu": "자치구", "area": "면적", "flo
 
 
 SEOUL_BOX = {"south": 37.41, "north": 37.72, "west": 126.76, "east": 127.19}
-MAP_HEIGHT = 400
+MAP_HEIGHT = 300
 MAP_LEVEL_SEARCHED = 4
 MAP_LEVEL_DEFAULT = 8
 NO_JS_KEY_MSG = ("카카오맵 JavaScript 키(KAKAO_JS_KEY)를 설정하고 카카오 콘솔 Web 플랫폼에 "
@@ -213,13 +225,16 @@ def render_map_picker() -> None:
 def render_form() -> dict | None:
     """왼쪽 사이드바 입력. 분석 버튼을 누르면 원시 dict, 아니면 None."""
     with st.sidebar:
+        st.markdown("### 이 자리, 괜찮을까?")
+        st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 봅니다")
         st.header("입력")
         with st.form("site_form", border=False):
             address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 노원로 123",
                                     key="addr_input")
             st.caption("주소는 카카오로 전송됩니다. 이름·연락처 등 개인정보는 입력하지 마세요.")
             floor = st.number_input("층 (지하 1층은 -1)", min_value=-3, max_value=50, value=1, step=1)
-            area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, value=30.0, step=1.0,
+            st.session_state.setdefault("area_input", 30.0)
+            area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, step=1.0, key="area_input",
                                    help="계약서·건축물대장의 영업장 면적 기준. 같은 호실 판정은 이 값의 ±15%로 합니다.")
             industry = st.pills("업종", INDUSTRIES, selection_mode="single", default=INDUSTRIES[0],
                                 format_func=lambda x: f"{INDUSTRY_ICON.get(x, '')} {x}", key="industry_pill")
@@ -236,9 +251,43 @@ def render_form() -> dict | None:
     # 현재 폼 값 (문자열만 보관). 주소와 나머지 조건을 따로 둔다.
     st.session_state["form_addr"] = str(address).strip()
     st.session_state["form_cond"] = f"{raw['floor']}|{raw['area']}|{industry}|{raw['franchise']}"
-    if not submitted:
+    again = st.session_state.pop("reanalyze", False)  # 면적 안내 버튼이 켠 값
+    if not submitted and not again:
         return None
     return raw
+
+
+def set_area_and_reanalyze(area: float) -> None:
+    """면적 칸을 바꾸고 다음 실행에서 분석을 다시 한다 (버튼 콜백)."""
+    st.session_state["area_input"] = min(max(float(area), 5.0), 1000.0)
+    st.session_state["reanalyze"] = True
+
+
+def area_mismatch(result) -> tuple[float, ...]:
+    """floor 판정이고 기록 면적이 있는데 사용자 면적 ±15% 안에 없으면 그 면적들(최대 3개), 아니면 빈 튜플."""
+    h = result.history
+    if h is None or getattr(h, "level", None) != "floor":
+        return ()
+    areas = getattr(h, "floor_areas", None)
+    if not areas:
+        return ()
+    mine = float(result.query.area)
+    if any(abs(float(a) - mine) <= mine * AREA_TOL for a in areas):
+        return ()
+    return tuple(float(a) for a in areas)[:3]
+
+
+def render_area_notice(result) -> None:
+    areas = area_mismatch(result)
+    if not areas:
+        return
+    shown = " · ".join(f"{a:.1f}㎡" for a in areas)
+    st.info(f"같은 층 기록 면적: {shown}. 면적이 다르면 같은 호실로 보지 않습니다. "
+            "계약서·건축물대장 면적으로 다시 분석해 보세요.")
+    cols = st.columns(len(areas))
+    for i, (col, a) in enumerate(zip(cols, areas)):
+        with col:
+            st.button(f"{a:.1f}㎡로 다시 분석", key=f"reanalyze_{i}", on_click=set_area_and_reanalyze, args=(a,))
 
 
 def mark_analyzed() -> None:
@@ -273,10 +322,84 @@ def render_failure(outcome) -> None:
         st.error("분석 중 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.")
 
 
-def _lines(section, skip=()) -> None:
-    for line in section.lines:
-        if line not in skip:
-            st.markdown(esc(line))
+def _industry_noun(industry: str) -> str:
+    return "카페" if industry == "카페" else f"{industry}집"
+
+
+def _round_half_up(x: float) -> int:
+    return int(math.floor(x + 0.5))
+
+
+def banner_sentence(c) -> str:
+    """배너 큰 문장. 10곳 중 k곳 (0이면 1곳 미만)."""
+    k = _round_half_up(c.rate_2y * 10)
+    head = f"같은 조건으로 문을 연 {_industry_noun(c.industry)} 10곳 중 "
+    return head + ("1곳 미만이" if k <= 0 else f"{k}곳이") + " 2년 안에 문을 닫았습니다"
+
+
+def _input_summary(result) -> str:
+    q, loc = result.query, result.location
+    parts = []
+    gu = getattr(loc, "gu", None)
+    road = None
+    try:
+        segs = str(getattr(loc, "road_key", "")).split("|")
+        road = segs[1] if len(segs) > 1 and segs[1] else None
+    except Exception:
+        road = None
+    place = " ".join(x for x in (gu, road) if x)
+    if place:
+        parts.append(place)
+    parts.append(f"지하 {abs(q.floor)}층" if q.floor < 0 else f"{q.floor}층")
+    parts.append(f"{q.area:g}㎡")
+    parts.append(q.industry)
+    parts.append("가맹" if q.franchise else "가맹 아님")
+    return " · ".join(parts)
+
+
+def donut_chart(rate: float) -> alt.LayerChart:
+    pct = rate * 100
+    df = pd.DataFrame({"구분": ["폐업", "그 외"], "값": [rate, max(1.0 - rate, 0.0)]})
+    arc = alt.Chart(df).mark_arc(innerRadius=52, outerRadius=78, stroke=None).encode(
+        theta=alt.Theta("값:Q", stack=True),
+        color=alt.Color("구분:N", legend=None,
+                        scale=alt.Scale(domain=["폐업", "그 외"], range=[AQUA, "rgba(255,255,255,0.3)"])),
+        order=alt.Order("구분:N", sort="descending"),
+        tooltip=["구분", alt.Tooltip("값:Q", format=".1%")],
+    )
+    mid = alt.Chart(pd.DataFrame({"t": [f"{pct:.1f}%"]})).mark_text(
+        size=24, fontWeight="bold", color="#FFFFFF").encode(text="t:N")
+    return (arc + mid).properties(width=170, height=170).configure(
+        background="rgba(0,0,0,0)").configure_view(stroke=None)
+
+
+def render_banner(result) -> None:
+    with st.container(key="banner"):
+        c = result.cohort
+        left, right = st.columns([3, 1], vertical_alignment="center")
+        with left:
+            with st.container(key="banner_small"):
+                st.markdown(esc(_input_summary(result)))
+            if c is None:
+                with st.container(key="banner_big"):
+                    st.markdown("같은 조건 실측치를 불러오지 못했습니다")
+            elif c.small_sample:
+                with st.container(key="banner_big"):
+                    st.markdown("같은 조건 표본이 부족합니다")
+                with st.container(key="banner_sub"):
+                    st.markdown(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'}, "
+                                f"표본 {c.n:,}곳뿐이라 비율을 믿기 어렵습니다")
+            else:
+                diff = (c.rate_2y - c.overall_rate_2y) * 100
+                with st.container(key="banner_big"):
+                    st.markdown(esc(banner_sentence(c)))
+                with st.container(key="banner_sub"):
+                    st.markdown(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'}, "
+                                f"표본 {c.n:,}곳 · 서울 {esc(c.industry)} 전체 {c.overall_rate_2y * 100:.1f}%보다 "
+                                f"{abs(diff):.1f}%p {'높음' if diff >= 0 else '낮음'}")
+        with right:
+            if c is not None and not c.small_sample:
+                st.altair_chart(donut_chart(c.rate_2y), width="content")
 
 
 def _failed(msg: str) -> None:
@@ -300,38 +423,74 @@ def _card_cohort(result, secs) -> None:
         st.caption("참고용(표본 부족)")
 
 
+def factor_summary(risk, franchise: bool) -> str | None:
+    """요인 한 줄: '등급을 올림: 면적·가맹 아님' / '낮춤: 층'. 없으면 None."""
+    if not risk.factors:
+        return None
+
+    def name(f):
+        if f.feature == "franchise":
+            return "가맹" if franchise else "가맹 아님"
+        return FEATURE_LABEL.get(f.feature, f.feature)
+
+    up = [name(f) for f in risk.factors if f.contribution > 0]
+    down = [name(f) for f in risk.factors if f.contribution < 0]
+    out = []
+    if up:
+        out.append("등급을 올림: " + "·".join(up))
+    if down:
+        out.append("등급을 낮춤: " + "·".join(down))
+    return " / ".join(out) or None
+
+
 def _card_risk(result, secs) -> None:
     st.markdown("**보조 위험 등급**")
     r = result.risk
     if r is None:
         _failed("위험 등급을 불러오지 못했습니다.")
         return
-    st.badge(f"등급: {GRADE_LABEL.get(r.grade, '?')}", icon=GRADE_ICON.get(r.grade),
-             color=GRADE_COLOR.get(r.grade, "gray"))
+    grades = ("low", "mid", "high")
+    with st.container(key=f"gradebig_{r.grade}"):
+        st.markdown(GRADE_LABEL.get(r.grade, "?"))
+    bars = st.columns(3, gap="small")
+    for col, g in zip(bars, grades):
+        with col:
+            st.container(key=f"bar_{'on' if r.grade == g else 'off'}_{g}", height=8)
+    labels = st.columns(3, gap="small")
+    for col, g in zip(labels, grades):
+        with col:
+            with st.container(key=f"lbl_{'on' if r.grade == g else 'off'}_{g}"):
+                st.markdown(GRADE_LABEL[g])
+    line = factor_summary(r, bool(getattr(result.query, "franchise", False)))
+    if line:
+        st.caption(esc(line))
     st.caption("모델 추정이며 실측치를 보조합니다.")
     if r.divergence is not None and r.divergence.sentence:
-        st.caption(esc(DIVERGENCE_NOTE + " " + r.divergence.sentence))
+        st.caption(DIVERGENCE_SHORT)
 
 
 def _card_history(result, secs) -> None:
-    st.markdown("**이 호실의 이력**")
     h = result.history
     if h is None:
+        st.markdown("**이 호실의 이력**")
         _failed("호실 이력을 불러오지 못했습니다.")
         return
+    st.markdown(f"**{HISTORY_TITLE.get(h.level, '이 호실의 이력')}**")
     n_op = getattr(h, "n_operator_changes", None)
+    closed = f"{CLOSED_PREFIX.get(h.level, '')}폐업 {h.n_closed}곳"
     if h.level == "none":
         value = "없음"
     elif n_op is not None:
-        value = f"폐업 {h.n_closed}곳 · 교체 {n_op}번"
+        value = f"{closed} · 교체 {n_op}번"
     else:
-        value = f"폐업 {h.n_closed}곳"
+        value = closed
     st.metric("폐업한 업소", value, label_visibility="collapsed")
     st.caption(f"판정 수준: {LEVEL_LABEL.get(h.level, '확인 불가')}")
     if h.level != "none" and h.mean_months is not None:
         st.markdown(f"{h.n_closed}번 바뀜, 평균 {h.mean_months:.1f}개월")
     if h.has_open_business:
-        st.caption("현재 영업 중인 업소가 있습니다.")
+        st.caption("이 건물에 영업 중인 업소가 있습니다." if h.level == "building"
+                   else "현재 영업 중인 업소가 있습니다.")
     if h.level != "none":
         st.caption("전체 문장은 아래 '자세히 보기'에서 볼 수 있습니다.")
 
@@ -353,8 +512,147 @@ def _history_detail(result, secs) -> None:
             st.markdown(f"지난 운영자 운영 기간: {tenure}")
         st.caption(OPERATOR_NOTE)
 
+
+def _lines(section, skip=()) -> None:
+    for line in section.lines:
+        if line not in skip:
+            st.markdown(esc(line))
+
+
+def note_markdown(report) -> str:
+    """내려받기용 노트. render_report 결과 문장만 (상호·원문 입력 없음)."""
+    out = ["# 이 자리, 괜찮을까? 노트", ""]
+    for s in report.sections:
+        out.append(f"## {s.title}")
+        out.extend(f"- {line}" for line in s.lines)
+        out.append("")
+    return "\n".join(out)
+
+
+CHECK_ITEMS = ("권리금 금액·포함 항목", "시설 인수 목록", "비우는 날짜")
+
+
+def render_questions(report, secs) -> None:
+    sec = secs.get("questions")
+    if sec is None:
+        return
+    head, btn = st.columns([4, 1], vertical_alignment="center")
+    with head:
+        st.subheader(esc(sec.title))
+    with btn:
+        st.download_button("노트 내려받기", data=note_markdown(report), file_name="site_note.md",
+                           mime="text/markdown", key="dl_note")
+    for i, line in enumerate(sec.lines, 1):
+        with st.container(key=f"qrow_{i}"):
+            num, body = st.columns([1, 14], vertical_alignment="top")
+            with num:
+                with st.container(key=f"qnum_{i}"):
+                    st.markdown(str(i))
+            with body:
+                st.markdown(esc(line))
+                if i == 1:
+                    for j, item in enumerate(CHECK_ITEMS):
+                        st.checkbox(item, key=f"chk_{j}")
+
+
+def by_area_chart(rows) -> alt.LayerChart:
+    data = pd.DataFrame({
+        "구간": [f"{r.area_bin}㎡" for r in rows],
+        "폐업률": [float(r.rate_2y) if r.rate_2y is not None else 0.0 for r in rows],
+        "내 구간": [bool(r.is_mine) for r in rows],
+        "라벨": [f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족" for r in rows],
+    })
+    base = alt.Chart(data).encode(
+        y=alt.Y("구간:N", sort=list(data["구간"]), title=None, axis=alt.Axis(labelAngle=0)),
+        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None),
+        tooltip=["구간", "라벨"],
+    )
+    bars = base.mark_bar(cornerRadiusEnd=4, size=18).encode(
+        color=alt.condition(alt.datum["내 구간"], alt.value(PRIMARY), alt.value("#B8DFE1")),
+        opacity=alt.condition(alt.datum["내 구간"], alt.value(1.0), alt.value(0.95)),
+    )
+    text = base.mark_text(align="left", dx=4, fontSize=12, color="#1B2A2C").encode(text="라벨:N")
+    return (bars + text).properties(height=230)
+
+
+def _survival_block(c) -> None:
+    if not c.survival:
+        st.info("생존 곡선을 그릴 수 있는 표본이 부족합니다.")
+        return
+    months = [k for k in (12, 24, 36) if k in c.survival]
+    df = pd.DataFrame({"개업 후": ["0년"] + [f"{k // 12}년" for k in months],
+                       "생존 비율": [1.0] + [float(c.survival[k]) for k in months]})
+    st.caption("개업 후 해마다 살아남은 업소 비율 (0년 = 100%)")
+    st.altair_chart(survival_chart(df), width="stretch")
+
+
+def render_charts(result) -> None:
+    c = result.cohort
+    if c is None:
+        return
+    rows = getattr(c, "by_area", None)
+    if rows:
+        left, right = st.columns(2)
+        with left:
+            with st.container(key="panel_area"):
+                st.markdown("**면적이 다르면? (과거 실측)**")
+                st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률. 조건을 바꾸면 위험이 줄어든다는 뜻은 아닙니다.")
+                st.altair_chart(by_area_chart(rows), width="stretch")
+        with right:
+            with st.container(key="panel_surv"):
+                st.markdown("**같은 조건 업소의 생존 곡선**")
+                _survival_block(c)
+    else:
+        with st.container(key="panel_surv"):
+            st.markdown("**같은 조건 업소의 생존 곡선**")
+            _survival_block(c)
+
+
+def open_now_text(h) -> str:
+    """'지금 영업 중 · 중국식 · 운영자 교체 5번(확실 4번)'. 업종·교체가 없으면 그 부분만 생략. 개업 시점·기간은 쓰지 않는다."""
+    if getattr(h, "level", None) == "building":
+        return "이 건물에 영업 중인 업소가 있습니다"
+    scope = getattr(h, "operator_scope", None) or ("floor" if getattr(h, "level", None) == "floor" else None)
+    parts = ["같은 층 영업 중" if scope == "floor" else "지금 영업 중"]
+    ind = getattr(h, "open_industry", None)
+    if ind:
+        parts.append(esc(ind))
+    n_op = getattr(h, "n_operator_changes", None)
+    if n_op is not None:
+        sure = getattr(h, "n_operator_changes_sure", None)
+        parts.append(f"운영자 교체 {int(n_op)}번" + (f"(확실 {int(sure)}번)" if sure is not None else ""))
+    elif getattr(h, "operator_info", None) == "unlinked":
+        parts.append(UNLINKED_NOTE)
+    return " · ".join(parts)
+
+
+def render_timeline(result) -> None:
+    h = result.history
+    if h is None or h.level == "none":
+        return
+    entries = list(h.entries or ())
+    if not entries and not h.has_open_business:
+        return
+    with st.container(key="timeline"):
+        st.markdown(f"**{HISTORY_TITLE.get(h.level, HISTORY_TITLE['spot'])}**")
+        for i, e in enumerate(entries):
+            with st.container(key=f"tl_{i}"):
+                st.markdown(f"{esc(e.industry)} · {esc(e.open_ym)} ~ {esc(e.close_ym)} · {e.months:.0f}개월")
+            if h.has_open_business or i < len(entries) - 1:
+                with st.container(key=f"tlarrow_{i}"):
+                    st.markdown("↓")
+        if h.has_open_business:
+            n_op = getattr(h, "n_operator_changes", None)
+            with st.container(key="tlnow"):
+                st.markdown(open_now_text(h))
+            if n_op is not None:
+                st.caption(OPERATOR_NOTE)
+        elif entries:
+            st.caption("현재 영업 중인 업소는 표시하지 않습니다.")
+
+
 def render_result(outcome) -> None:
-    """결과: 핵심 카드 3개, 확인 질문, 접힌 상세, 안내."""
+    """결과: 배너, 핵심 카드 3개, 확인 질문, 차트, 타임라인, 접힌 상세, 안내."""
     result, report = outcome.result, outcome.report
     secs = {s.key: s for s in report.sections}
 
@@ -370,53 +668,44 @@ def render_result(outcome) -> None:
                 notes.append(m)
         st.warning(" ".join(notes))
 
+    render_banner(result)
+
     cols = st.columns(3)
-    for col, card in zip(cols, (_card_cohort, _card_risk, _card_history)):
+    for n, (col, card) in enumerate(zip(cols, (_card_cohort, _card_risk, _card_history)), 1):
         with col:
-            with st.container(border=True, height=CARD_HEIGHT):
+            with st.container(key=f"card{n}", height=CARD_HEIGHT):
                 card(result, secs)
 
-    if "questions" in secs:
-        st.subheader(esc(secs["questions"].title))
-        for line in secs["questions"].lines:
-            st.markdown(f"- {esc(line)}")
+    render_area_notice(result)
+    render_questions(report, secs)
+    render_charts(result)
+    render_timeline(result)
 
-    c, r, h = result.cohort, result.risk, result.history
+    c, r = result.cohort, result.risk
     with st.expander("자세히 보기"):
         _history_detail(result, secs)
         if "cohort" in secs:
             _lines(secs["cohort"])
-        if c is not None and (c.survival or c.timing):
-            st.markdown("**같은 조건 업소의 생존 곡선**")
-            if c.survival:
-                months = [k for k in (12, 24, 36) if k in c.survival]
-                df = pd.DataFrame({"개업 후": ["0년"] + [f"{k // 12}년" for k in months],
-                                   "생존 비율": [1.0] + [float(c.survival[k]) for k in months]})
-                st.caption("개업 후 해마다 살아남은 업소 비율 (0년 = 100%)")
-                st.altair_chart(survival_chart(df), width="stretch")
-            if c.timing:
-                labels = TIMING_LABELS[: len(c.timing)]
-                st.caption("폐업 시기: 개업 후 6개월 구간마다 문을 닫은 업소 비율")
-                df = pd.DataFrame({"구간": labels, "폐업 비율": [float(v) for v in c.timing]})
-                st.altair_chart(timing_chart(df), width="stretch")
+        if c is not None and c.timing:
+            labels = TIMING_LABELS[: len(c.timing)]
+            st.caption("폐업 시기: 개업 후 6개월 구간마다 문을 닫은 업소 비율")
+            df = pd.DataFrame({"구간": labels, "폐업 비율": [float(v) for v in c.timing]})
+            st.altair_chart(timing_chart(df), width="stretch")
+        if r is not None and r.divergence is not None and r.divergence.sentence:
+            st.markdown("**등급과 실측치가 다른 이유**")
+            st.markdown(esc(DIVERGENCE_NOTE + " " + r.divergence.sentence))
         if r is not None and r.factors:
             st.markdown("**등급 요인**")
             for f in r.factors:
                 way = "등급을 높이는 쪽" if f.contribution > 0 else "등급을 낮추는 쪽"
                 st.markdown(f"- {esc(FEATURE_LABEL.get(f.feature, f.feature))}: {way}")
-        if h is not None and h.entries:
-            st.markdown("**역대 업소 목록**")
-            for e in h.entries:
-                st.markdown(f"- {esc(e.label)} · {esc(e.industry)} · "
-                            f"{esc(e.open_ym)} ~ {esc(e.close_ym)} · {e.months:.1f}개월")
-        st.markdown("**서울시 상권분석서비스**")
-        st.link_button("서울시 상권분석서비스에서 동네 정보 보기", SEOUL_URL)
 
     if "notice" in secs:
         for line in secs["notice"].lines:
             st.caption(esc(line))
     else:
         st.caption("과거 통계이며 자리의 가치를 평가하지 않습니다.")
+    st.link_button("서울시 상권분석서비스에서 동네 정보 보기", SEOUL_URL)
 
 
 SOURCES = (

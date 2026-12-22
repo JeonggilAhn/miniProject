@@ -16,11 +16,10 @@ if os.environ.get("SITE_FAKE_BACKEND") != "1":
     except ImportError:
         pass
 
-from app import backend_adapter, screens  # noqa: E402
+from app import backend_adapter, screens, style  # noqa: E402
 
 st.set_page_config(page_title="이 자리, 괜찮을까?", layout="wide")
-st.title("이 자리, 괜찮을까?")
-st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 봅니다")
+style.inject()
 if backend_adapter.USING_FAKE:
     st.info("개발용 가짜 결과입니다. 숫자는 의미가 없습니다.")
 
