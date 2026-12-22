@@ -37,7 +37,10 @@ def _idx(idx) -> list[int]:
     return [int(i) for i in idx]
 
 
-def _reason_phrase(feature: str, q: SiteQuery, gu: str | None) -> str:
+def _reason_phrase(feature: str, q: SiteQuery, gu: str | None, up: bool = True) -> str:
+    if feature == "area":
+        # Divergence compares against the cell average, so say so (the factor list compares against all of Seoul).
+        return "같은 면적 구간 평균보다 " + ("작은 면적" if up else "큰 면적")
     if feature == "franchise":
         return "가맹점이라는 조건" if q.franchise else "가맹점이 아니라는 조건"
     return {"area": "면적 조건", "floor": "층 조건", "gu": "자치구 조건"}[feature]
@@ -56,7 +59,7 @@ def judge_divergence(user_grade: str, cell_grade: str | None, d: dict[str, float
         return Divergence(cell_grade, user_grade, None, head + FALLBACK + ".")
     word = "높은" if up else "낮은"
     return Divergence(cell_grade, user_grade, best,
-                      head + f"등급이 더 {word} 것은 {_reason_phrase(best, q, gu)}이 반영됐기 때문입니다.")
+                      head + f"등급이 더 {word} 것은 {_reason_phrase(best, q, gu, up)}이 반영됐기 때문입니다.")
 
 
 def assess(z, meta: dict, cuts: dict, p: float, cell_grade: str | None, xbar,

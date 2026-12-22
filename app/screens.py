@@ -464,9 +464,10 @@ def _card_risk(result, secs) -> None:
     line = factor_summary(r, bool(getattr(result.query, "franchise", False)))
     if line:
         st.caption(esc(line))
-    st.caption("모델 추정이며 실측치를 보조합니다.")
     if r.divergence is not None and r.divergence.sentence:
         st.caption(DIVERGENCE_SHORT)
+    else:
+        st.caption("모델 추정이며 실측치를 보조합니다.")
 
 
 def _card_history(result, secs) -> None:
@@ -489,8 +490,9 @@ def _card_history(result, secs) -> None:
     if h.level != "none" and h.mean_months is not None:
         st.markdown(f"{h.n_closed}번 바뀜, 평균 {h.mean_months:.1f}개월")
     if h.has_open_business:
-        st.caption("이 건물에 영업 중인 업소가 있습니다." if h.level == "building"
-                   else "현재 영업 중인 업소가 있습니다.")
+        st.caption({"building": "이 건물에 영업 중인 업소가 있습니다.",
+                    "floor": "같은 층에 영업 중인 업소가 있습니다."}.get(
+            h.level, "현재 영업 중인 업소가 있습니다."))
     if h.level != "none":
         st.caption("전체 문장은 아래 '자세히 보기'에서 볼 수 있습니다.")
 

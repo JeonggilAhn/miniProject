@@ -25,8 +25,13 @@ def build_questions(h: SpotHistory, industry: Industry) -> tuple[Question, ...]:
     if spot and h.entries and h.entries[-1].industry == industry:
         out.append(Question(3, f"직전 업소도 같은 업종({industry})이었습니다. 남은 설비와 권리금 조건을 확인하세요."))
     if h.has_open_business:
-        out.append(Question(4, "현재 영업 중인 업소가 있습니다. 양도 조건(권리금, 시설 인수)과 "
-                               "비우는 시점을 확인하세요."))
+        if spot:
+            out.append(Question(4, "현재 영업 중인 업소가 있습니다. 양도 조건(권리금, 시설 인수)과 "
+                                   "비우는 시점을 확인하세요."))
+        else:
+            where = "같은 층" if h.level == "floor" else "같은 건물"
+            out.append(Question(4, f"{where}에 영업 중인 업소가 있습니다. 계약하려는 호실이 그 가게 자리라면 "
+                                   "양도 조건(권리금, 시설 인수)과 비우는 시점을 확인하세요."))
     if h.level == "floor":
         out.append(Question(5, "같은 층에 여러 업소 기록이 있어 호실을 확정하지 못했습니다. "
                                "건축물대장과 계약서로 정확한 호실·면적을 확인하세요."))

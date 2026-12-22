@@ -204,7 +204,9 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         h = result.history
         hl = [_history_line(h, q.industry)]
         if h.has_open_business:
-            hl[0] += " 현재 영업 중인 업소가 있습니다."
+            hl[0] += {"floor": " 같은 층에 영업 중인 업소가 있습니다.",
+                      "building": " 같은 건물에 영업 중인 업소가 있습니다."}.get(
+                h.level, " 현재 영업 중인 업소가 있습니다.")
         hl.extend(_operator_lines(h))
         hl.extend(_floor_area_lines(h, q.area))
     else:
