@@ -19,6 +19,13 @@ div[class*="st-key-opc_"] p { font-size: 13px; font-weight: 600; margin: 0 !impo
 [class*="st-key-opc_1to3y"] { background: #FBE7C6; } [class*="st-key-opc_1to3y"] p { color: #7A4B00; }
 [class*="st-key-opc_ge3y"] { background: #CFE8E9; } [class*="st-key-opc_ge3y"] p { color: #1F6F75; }
 [class*="st-key-opc_now"] { border: 1.5px dashed #1F6F75; } [class*="st-key-opc_now"] p { color: #1F6F75; }
+div[class*="st-key-tlrow_"] { border-radius: 10px; padding: 10px 14px !important; margin-bottom: 6px;
+  border-left: 4px solid #C9D9DA; background: #FFFFFF; }
+div[class*="st-key-tlrow_"] p { margin: 0 !important; font-size: 14px; }
+div[class*="st-key-tlrow_closed"] { border-left-color: #8A9A9C; }
+div[class*="st-key-tlrow_operator"] { border-left-color: #2A8A91; }
+div[class*="st-key-tlrow_short"] { border-left-color: #C0392B; background: #FDF1EF; }
+div[class*="st-key-tlrow_now"] { border-left-color: #1F6F75; background: #E8F3F4; }
 .st-key-opsum p { font-size: 15px; font-weight: 700; margin: 6px 0 0; }
 .st-key-banner_note { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.35); }
 .st-key-banner_note p { font-size: 14px; font-weight: 600; margin: 0; }

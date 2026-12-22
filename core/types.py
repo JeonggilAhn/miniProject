@@ -121,6 +121,8 @@ class SpotHistory:
     open_industry: str | None = None         # 12/22: spot 또는 floor 판정에서 영업 중 인허가가 1건일 때 그 업종만(개업 시점·기간은 넣지 않음)
     operator_scope: str | None = None        # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | "building"(건물의 유일한 기록일 때만) | None
     operator_tenures: tuple[str, ...] | None = None  # 12/22: 지난 운영자별 운영 기간 구간("lt1y"|"1to3y"|"ge3y"), 순서대로, 지금 운영자 제외. 날짜 없음
+    operator_years: tuple[int, ...] | None = None  # 12/22: 인허가 연도 + 교체 연도(연도만). 운영자 k = years[k-1]~years[k], 마지막은 지금 운영자 시작 연도
+    operator_sure: tuple[bool, ...] | None = None  # 12/22: 교체마다 확실 여부, 순서대로
     operator_short_share: float | None = None  # 12/22: 서울 같은 업종 지난 운영자 중 1년 안에 넘긴 비율
     floor_areas: tuple[float, ...] | None = None  # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 최대 5개)
 

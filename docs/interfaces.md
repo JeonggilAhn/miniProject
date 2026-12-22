@@ -58,6 +58,8 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 | `op_changes_sure` | int \| null | 그중 같은 날 상호도 바뀐 "확실" 교체 수 |
 | `op_tenure_bin` | str \| null | `op_changes >= 3`일 때만 `"lt1y"` \| `"1to3y"` \| `"ge3y"` |
 | `op_tenures` | str \| null | 12/22: 지난 운영자별 운영 기간 구간을 순서대로 쉼표로 이음(예 `"ge3y,lt1y,1to3y"`). 개수 = `op_changes`. 1번째는 인허가일→1번째 교체. 날짜·지금 운영자 기간은 넣지 않음 |
+| `op_years` | str \| null | 12/22: 인허가 연도 + 교체 연도를 순서대로 쉼표로(연도만). 개수 = `op_changes` + 1 |
+| `op_sure_seq` | str \| null | 12/22: 교체마다 확실 `1` / 추정 `0`, 순서대로 |
 
 상호·원주소 문자열 컬럼은 없습니다. 식약처 인허가번호·변경일·상호는 `data/raw/mfds_changes/`에만 두고 이 파일에 넣지 않습니다. `op_*` 컬럼이 없는 구버전 파일이면 core는 `op_info="none"`으로 읽습니다.
 
@@ -259,6 +261,8 @@ class SpotHistory:
     operator_tenure_bin: str | None = None   # n_operator_changes >= 3일 때만 "lt1y" | "1to3y" | "ge3y", 그 외 None
     open_industry: str | None = None   # 12/22: spot 또는 floor 판정에서 그 호실/층의 영업 중 인허가가 1건일 때 그 업종만. 개업 시점·영업 기간은 넣지 않음(5.6)
     operator_tenures: tuple[str, ...] | None = None  # 12/22: op_tenures를 나눈 것(개수가 교체 수와 다르면 None)
+    operator_years: tuple[int, ...] | None = None  # 12/22: op_years (마지막 값 = 지금 운영자 시작 연도, 12/28 보안 검토 대상)
+    operator_sure: tuple[bool, ...] | None = None  # 12/22: op_sure_seq
     operator_short_share: float | None = None  # 12/22: baseline.json op_short_share[업종].share (서울 같은 업종 지난 운영자 중 1년 안에 넘긴 비율)
     operator_scope: str | None = None  # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | "building"(건물의 유일한 기록일 때만) | None
     floor_areas: tuple[float, ...] | None = None   # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 중복 제거, 최대 5개). 면적 불일치 안내용

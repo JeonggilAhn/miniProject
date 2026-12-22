@@ -72,7 +72,19 @@ def _operator_fields(level: str, group: list[dict]) -> dict:
     seq = seq if len(seq) == n and all(b in TENURE_BINS for b in seq) else None
     return {"operator_info": "matched", "n_operator_changes": n,
             "n_operator_changes_sure": sure, "operator_tenure_bin": tenure,
-            "operator_tenures": seq or None, "operator_scope": level}
+            "operator_tenures": seq or None, "operator_scope": level, **_operator_years(r, n)}
+
+
+def _operator_years(r: dict, n: int) -> dict:
+    """연도 n+1개, 확실 여부 n개가 맞을 때만 채운다."""
+    try:
+        years = tuple(int(y) for y in (r.get("op_years") or "").split(",") if y)
+        sure = tuple(s == "1" for s in (r.get("op_sure_seq") or "").split(",") if s)
+    except ValueError:
+        return {}
+    if n < 1 or len(years) != n + 1 or len(sure) != n or list(years) != sorted(years):
+        return {}
+    return {"operator_years": years, "operator_sure": sure}
 
 
 def _rec(row) -> dict:
@@ -90,6 +102,8 @@ def _rec(row) -> dict:
         "op_sure": _op_int(row.get("op_changes_sure")),
         "op_bin": _op_str(row.get("op_tenure_bin")),
         "op_seq": _op_str(row.get("op_tenures")),
+        "op_years": _op_str(row.get("op_years")),
+        "op_sure_seq": _op_str(row.get("op_sure_seq")),
     }
 
 

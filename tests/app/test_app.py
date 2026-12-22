@@ -40,7 +40,7 @@ def test_normal():
     assert len(at.get("vega_lite_chart")) == 3  # 면적별, 생존 곡선, 폐업 시기
     assert len(at.metric) == 2 and "3곳" in t
     assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
-    assert "일식 · 2017-03 ~ 2017-09 · 6개월" in t.replace(chr(92), "")
+    assert "2017 ~ 2017" in t.replace(chr(92), "") and "6개월 · 폐업" in t
     assert "폐업 3곳" in t and "3번 바뀜, 평균 8.4개월" in t
     assert "같은 조건 폐업률과 호실 이력을 봅니다" in t
     assert "매출" not in t
@@ -98,7 +98,7 @@ def test_operator_fields_shown_and_hidden():
     assert "폐업 3곳 · 교체 4번" in t
     assert "양도(권리금 거래)" in t  # 상세는 안내만 (교체 수 줄은 리포트 문장과 겹쳐 제거)
     t = _text(_run("노원로 교체 영업중"))
-    assert "운영자 교체 4번(확실 2번)" in t and "운영자가 이어진 순서" in t
+    assert "운영자 교체 4번" in t and "이 자리를 거쳐 간 가게" in t
     t = _text(_run("노원로 1"))
     assert "운영자 교체" not in t
 
@@ -462,7 +462,7 @@ def _clean(at):
 
 def test_level_titles():
     t = _clean(_run("노원로 1"))
-    assert t.count("이 호실을 거쳐 간 업소") == 1 and "거쳐 간 순서" in t  # 카드 ③만, 타임라인은 다른 제목
+    assert t.count("이 호실을 거쳐 간 업소") == 1 and "이 자리를 거쳐 간 가게" in t  # 카드 ③만, 타임라인은 다른 제목
     t = _clean(_run("노원로 같은층"))
     assert t.count("같은 층을 거쳐 간 업소 (호실 확정 아님)") == 1 and "같은 층 폐업 3곳" in t
     t = _clean(_run("노원로 건물"))
@@ -533,6 +533,6 @@ def test_operator_chain_chips_and_summary():
     at = _run("노원로 교체 영업중")
     assert not at.exception
     t = _clean(at)
-    assert "운영자가 이어진 순서" in t and "지난 운영자 4명 중 2명이 1년 안에 넘김 · 서울 중국식 평균 18%" in t
+    assert "이 자리를 거쳐 간 가게" in t and "지난 운영자 4명 중 2명이 1년 안에 넘김 · 서울 중국식 평균 18%" in t
     assert "창업 실패일 가능성" in t
     assert t.count("지금 인허가 안 운영자 교체") == 0  # 상세 중복 줄 제거

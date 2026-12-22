@@ -675,31 +675,67 @@ def open_now_text(h) -> str:
     return " · ".join(parts)
 
 
+def history_rows(h) -> list[dict]:
+    """타임라인 행: 폐업 업소 + 지금 인허가 안 운영자들 + 지금. 시작 순서. 상호·월일은 없다.
+
+    kind: closed(폐업) | operator(넘김) | now(지금 운영자).
+    """
+    rows = []
+    for e in (getattr(h, "entries", None) or ()):
+        rows.append({"kind": "closed", "start": str(e.open_ym)[:4], "end": str(e.close_ym)[:4],
+                     "industry": e.industry, "badge": f"{e.months:.0f}개월 · 폐업", "short": e.months < 12})
+    years = getattr(h, "operator_years", None)
+    tenures = getattr(h, "operator_tenures", None) or ()
+    sure = getattr(h, "operator_sure", None) or ()
+    ind = getattr(h, "open_industry", None) or "업종 미상"
+    if years:
+        for k in range(len(years) - 1):
+            b = tenures[k] if k < len(tenures) else None
+            kind_txt = "넘김" if (k < len(sure) and sure[k]) else "넘김(추정)"
+            rows.append({"kind": "operator", "start": str(years[k]), "end": str(years[k + 1]), "industry": ind,
+                         "badge": f"{OP_CHIP.get(b, '기간 미상')} · {kind_txt}", "short": b == "lt1y"})
+        rows.append({"kind": "now", "start": str(years[-1]), "end": "지금", "industry": ind,
+                     "badge": "지금 영업 중", "short": False})
+    elif getattr(h, "has_open_business", False) and (getattr(h, "level", None) != "building"
+                                                     or getattr(h, "operator_scope", None) == "building"):
+        rows.append({"kind": "now", "start": "", "end": "지금", "industry": getattr(h, "open_industry", None) or "",
+                     "badge": "지금 영업 중", "short": False})
+    rows.sort(key=lambda r: (r["start"] or "9999", r["kind"] == "now"))
+    return rows
+
+
 def render_timeline(result) -> None:
     h = result.history
     if h is None or h.level == "none":
         return
-    entries = list(h.entries or ())
-    if not entries and not h.has_open_business:
+    rows = history_rows(h)
+    if not rows:
         return
     with st.container(key="timeline"):
-        st.markdown("**거쳐 간 순서**")
-        st.caption(LEVEL_LABEL.get(h.level, ""))
-        for i, e in enumerate(entries):
-            with st.container(key=f"tl_{i}"):
-                st.markdown(f"{esc(e.industry)} · {esc(e.open_ym)} ~ {esc(e.close_ym)} · {e.months:.0f}개월")
-            if h.has_open_business or i < len(entries) - 1:
-                with st.container(key=f"tlarrow_{i}"):
-                    st.markdown("↓")
+        st.markdown("**이 자리를 거쳐 간 가게**")
+        st.caption(f"{LEVEL_LABEL.get(h.level, '')} · 연도·업종·운영 기간만 표시합니다 (상호 비공개)")
         if h.has_open_business:
-            n_op = getattr(h, "n_operator_changes", None)
             with st.container(key="tlnow"):
                 st.markdown(open_now_text(h))
-            render_operator_chain(h)
-            if n_op is not None:
-                st.caption(OPERATOR_NOTE)
-        elif entries:
-            st.caption("현재 영업 중인 업소는 표시하지 않습니다.")
+        for i, r in enumerate(rows):
+            tone = "now" if r["kind"] == "now" else ("short" if r["short"] else r["kind"])
+            with st.container(key=f"tlrow_{tone}_{i}"):
+                c1, c2, c3 = st.columns([1.3, 1.4, 2.0], vertical_alignment="center")
+                with c1:
+                    st.markdown(f"**{r['start']} ~ {r['end']}**" if r["start"] else f"**{r['end']}**")
+                with c2:
+                    st.markdown(esc(r["industry"]))
+                with c3:
+                    st.markdown(esc(r["badge"]))
+        summary = op_chain_summary(h)
+        if summary:
+            with st.container(key="opsum"):
+                st.markdown(summary)
+            st.caption("1년 안에 넘긴 양도는 창업 실패일 가능성이 있지만, 이 자료로 확정할 수는 없습니다.")
+        if getattr(h, "n_operator_changes", None):
+            st.caption(OPERATOR_NOTE)
+        if h.level == "building" and getattr(h, "operator_scope", None) != "building" and h.has_open_business:
+            st.caption("이 건물에 영업 중인 업소가 있지만 층·호실을 확정하지 못해 운영자 이력은 표시하지 않습니다.")
 
 
 def render_result(outcome) -> None:
