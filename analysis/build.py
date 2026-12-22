@@ -18,6 +18,7 @@ from .clean import CUTOFF, add_franchise, clean
 from .cohort import (INDUSTRIES, build_cohort_table, closed_mean_months, cohort_members, overall_rate_2y)
 from .keys import add_keys
 from .load import SECTOR, load_raw
+from .op_link import add_operator_columns
 from .model import NUM, TRAIN_START, fit_evaluate, prepare, split
 from .review import review_sample
 from .sales import build_sales, load_current_dongs
@@ -83,6 +84,12 @@ def main(root="."):
 
     # 2. spots
     spots = make_spots(d)
+    spots, op = add_operator_columns(spots, d, raw, root / "data/raw")
+    if op["mfds"]:
+        vc = spots["op_info"].value_counts().to_dict()
+        print(f"  운영자 교체 연결: 영업 중 spots op_info {vc}, 교체 합계 {int(spots['op_changes'].fillna(0).sum()):,}")
+    else:
+        print("  식약처 변경 이력 파일 없음: op_* 기본값(none)")
     spots.to_parquet(out / "spots.parquet", index=False)
     print(f"spots.parquet {len(spots):,}행, 컬럼 {list(spots.columns)}")
 

@@ -126,6 +126,33 @@ def merge() -> None:
     print("industry:", df.industry.value_counts().head(6).to_dict())
 
 
+def _fingerprint(items: list[dict]) -> set[int]:
+    # In-memory only: a hash per row so pages can be compared without storing contents.
+    keys = ("PRMT_NO", "CHNG_DT", "CHNG_PRVNS", "CHNG_BF_CN", "CHNG_AF_CN", "BSN_LCTN_ADDR")
+    return {hash(tuple(str(it.get(k) or "") for k in keys)) for it in items}
+
+
+def verify(key: str, n: int, seed: int = 0) -> None:
+    """Refetch n random pages twice: is paging stable, and does the saved Seoul page match?"""
+    import random
+    files = sorted(PAGES.glob("page_*.parquet"))
+    pages = random.Random(seed).sample([int(f.stem[5:]) for f in files], n)
+    stable = same_saved = 0
+    overlap = []
+    for p in pages:
+        _, a = fetch(key, p)
+        _, b = fetch(key, p)
+        fa, fb = _fingerprint(a), _fingerprint(b)
+        stable += fa == fb
+        overlap.append(len(fa & fb) / max(len(fa), 1))
+        saved = pd.read_parquet(page_path(p))
+        now = to_frame(a)
+        cmp = lambda d: sorted(map(tuple, d.astype(str).values.tolist()))
+        same_saved += cmp(saved) == cmp(now)
+    print(f"verify {n} pages: identical on back-to-back fetch {stable}/{n}, "
+          f"mean row overlap {sum(overlap) / n:.3f}; saved Seoul rows still match {same_saved}/{n}")
+
+
 def main() -> int:
     for name in ("urllib3", "requests"):  # retry logs would carry the key-bearing URL
         logging.getLogger(name).setLevel(logging.ERROR)
@@ -133,6 +160,7 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit-pages", type=int, default=0)
     ap.add_argument("--merge-only", action="store_true")
+    ap.add_argument("--verify", type=int, default=0, help="refetch N random pages and compare")
     a = ap.parse_args()
     PAGES.mkdir(parents=True, exist_ok=True)
     if a.merge_only:
@@ -140,6 +168,9 @@ def main() -> int:
         return 0
 
     key = _key()
+    if a.verify:
+        verify(key, a.verify)
+        return 0
     t0 = time.time()
     total, first = fetch(key, 1)
     if not page_path(1).exists():
