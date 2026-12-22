@@ -97,17 +97,16 @@ def _display_address(q: SiteQuery, loc: Location, demo: bool) -> str:
 
 def _history_line(h: SpotHistory, industry: str) -> str:
     base = f"서울에서 닫은 {industry} 평균 {h.baseline_months:.1f}개월"
-    mean = f"평균 {h.mean_months:.1f}개월" if h.mean_months is not None else "평균은 2015년 이후 개업한 폐업 업소가 없어 생략"
+    # Mean and Seoul baseline only when there is a closed business (2015+) to compare.
+    mean = f", 평균 {h.mean_months:.1f}개월 ({base})" if h.mean_months is not None else ""
     if h.level == "spot":
         if h.n_closed == 0:
             return "이 호실에 폐업 기록은 없습니다."
-        return f"이 호실에서 {h.since_year}년 이후 {h.n_closed}번 바뀜, {mean} ({base})."
+        return f"이 호실에서 {h.since_year}년 이후 {h.n_closed}번 바뀜{mean}."
     if h.level == "floor":
-        return (f"같은 층 이력: 폐업 기록 {h.n_closed}곳, {mean} ({base}). "
-                "호실을 확정하지 못했습니다.")
+        return f"같은 층 이력: 폐업 기록 {h.n_closed}곳{mean}. 호실을 확정하지 못했습니다."
     if h.level == "building":
-        return (f"같은 건물 이력: 폐업 기록 {h.n_closed}곳 (건물 단위, 층·호실 확정 아님, "
-                f"{base}).")
+        return f"같은 건물 이력: 폐업 기록 {h.n_closed}곳{mean} (건물 단위, 층·호실 확정 아님)."
     return "기록된 음식점·카페 이력이 없습니다."
 
 

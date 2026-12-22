@@ -37,7 +37,7 @@ def test_normal():
     assert not at.exception
     t = _text(at)
     assert "표본 2,039곳" in t and "28.0%" in t and "등급: 높음" not in t and "높음" in t
-    assert len(at.get("vega_lite_chart")) == 4  # 도넛, 면적별, 생존 곡선, 폐업 시기
+    assert len(at.get("vega_lite_chart")) == 3  # 면적별, 생존 곡선, 폐업 시기
     assert len(at.metric) == 2 and "3곳" in t
     assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
     assert "일식 · 2017-03 ~ 2017-09 · 6개월" in t.replace(chr(92), "")
@@ -305,7 +305,7 @@ def test_stale_condition_warning():
 
 def test_card_basis_and_sources():
     t = _text(_run("노원로 1"))
-    assert "주소와 무관 · 업종·면적·층이 같은 업소 기준" in t
+    assert "주소와 무관, 업종·면적·층이 같은 업소 기준" in t
     assert "표본 2,039곳" in t
     for s in ("행정안전부 지방행정인허가", "우리마을가게 상권분석서비스", "15145167", "CC BY 4.0", "카카오"):
         assert s in t
@@ -348,7 +348,7 @@ def test_by_area_shown_and_hidden(monkeypatch):
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     at = _run("노원로 1")
     assert not at.exception and "면적이 다르면?" not in _all_text(at)
-    assert len(at.get("vega_lite_chart")) == 3
+    assert len(at.get("vega_lite_chart")) == 2
 
 
 def test_download_and_checkboxes():
@@ -461,11 +461,11 @@ def _clean(at):
 
 def test_level_titles():
     t = _clean(_run("노원로 1"))
-    assert t.count("이 호실을 거쳐 간 업소") == 2  # 카드 ③ + 타임라인
+    assert t.count("이 호실을 거쳐 간 업소") == 1 and "거쳐 간 순서" in t  # 카드 ③만, 타임라인은 다른 제목
     t = _clean(_run("노원로 같은층"))
-    assert t.count("같은 층을 거쳐 간 업소 (호실 확정 아님)") == 2 and "같은 층 폐업 3곳" in t
+    assert t.count("같은 층을 거쳐 간 업소 (호실 확정 아님)") == 1 and "같은 층 폐업 3곳" in t
     t = _clean(_run("노원로 건물"))
-    assert t.count("같은 건물을 거쳐 간 업소 (층·호실 확정 아님)") == 2 and "건물 폐업 3곳" in t
+    assert t.count("같은 건물을 거쳐 간 업소 (층·호실 확정 아님)") == 1 and "건물 폐업 3곳" in t
     assert "기록 없음" in _clean(_run("노원로 이력없음"))
 
 

@@ -357,27 +357,11 @@ def _input_summary(result) -> str:
     return " · ".join(parts)
 
 
-def donut_chart(rate: float) -> alt.LayerChart:
-    pct = rate * 100
-    df = pd.DataFrame({"구분": ["폐업", "그 외"], "값": [rate, max(1.0 - rate, 0.0)]})
-    arc = alt.Chart(df).mark_arc(innerRadius=52, outerRadius=78, stroke=None).encode(
-        theta=alt.Theta("값:Q", stack=True),
-        color=alt.Color("구분:N", legend=None,
-                        scale=alt.Scale(domain=["폐업", "그 외"], range=[AQUA, "rgba(255,255,255,0.3)"])),
-        order=alt.Order("구분:N", sort="descending"),
-        tooltip=["구분", alt.Tooltip("값:Q", format=".1%")],
-    )
-    mid = alt.Chart(pd.DataFrame({"t": [f"{pct:.1f}%"]})).mark_text(
-        size=24, fontWeight="bold", color="#FFFFFF").encode(text="t:N")
-    return (arc + mid).properties(width=170, height=170).configure(
-        background="rgba(0,0,0,0)").configure_view(stroke=None)
-
 
 def render_banner(result) -> None:
     with st.container(key="banner"):
         c = result.cohort
-        left, right = st.columns([3, 1], vertical_alignment="center")
-        with left:
+        with st.container():
             with st.container(key="banner_small"):
                 st.markdown(esc(_input_summary(result)))
             if c is None:
@@ -397,9 +381,6 @@ def render_banner(result) -> None:
                     st.markdown(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'}, "
                                 f"표본 {c.n:,}곳 · 서울 {esc(c.industry)} 전체 {c.overall_rate_2y * 100:.1f}%보다 "
                                 f"{abs(diff):.1f}%p {'높음' if diff >= 0 else '낮음'}")
-        with right:
-            if c is not None and not c.small_sample:
-                st.altair_chart(donut_chart(c.rate_2y), width="content")
 
 
 def _failed(msg: str) -> None:
@@ -416,9 +397,7 @@ def _card_cohort(result, secs) -> None:
     st.metric("같은 조건 업소 중 2년 안에 폐업한 비율", f"{c.rate_2y * 100:.1f}%",
               delta=f"업종 전체 {c.overall_rate_2y * 100:.1f}% 대비 {diff:+.1f}%p", delta_color="inverse",
               label_visibility="collapsed")
-    st.caption(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'} · "
-               f"표본 {c.n:,}곳")
-    st.caption("주소와 무관 · 업종·면적·층이 같은 업소 기준")
+    st.caption(f"표본 {c.n:,}곳 · 주소와 무관, 업종·면적·층이 같은 업소 기준")
     if c.small_sample:
         st.caption("참고용(표본 부족)")
 
@@ -501,7 +480,7 @@ def _history_detail(result, secs) -> None:
     h = result.history
     if h is None:
         return
-    st.markdown("**이 호실의 이력**")
+    st.markdown(f"**이력 상세 · {LEVEL_LABEL.get(h.level, '확인 불가')}**")
     if "history" in secs:
         _lines(secs["history"], skip=(OPERATOR_NOTE,))
     n_op = getattr(h, "n_operator_changes", None)
@@ -636,7 +615,8 @@ def render_timeline(result) -> None:
     if not entries and not h.has_open_business:
         return
     with st.container(key="timeline"):
-        st.markdown(f"**{HISTORY_TITLE.get(h.level, HISTORY_TITLE['spot'])}**")
+        st.markdown("**거쳐 간 순서**")
+        st.caption(LEVEL_LABEL.get(h.level, ""))
         for i, e in enumerate(entries):
             with st.container(key=f"tl_{i}"):
                 st.markdown(f"{esc(e.industry)} · {esc(e.open_ym)} ~ {esc(e.close_ym)} · {e.months:.0f}개월")
