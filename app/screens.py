@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -11,6 +12,27 @@ INDUSTRIES = ("한식", "분식", "경양식", "일식", "중국식", "호프·�
 GRADE_LABEL = {"low": "낮음", "mid": "보통", "high": "높음"}
 GRADE_COLOR = {"low": "green", "mid": "orange", "high": "red"}
 CHART_COLOR = "#4C78A8"
+
+TIMING_LABELS = ["0~6개월", "6~12개월", "12~18개월", "18~24개월", "24~30개월", "30~36개월"]
+
+
+def survival_chart(df: pd.DataFrame) -> alt.Chart:
+    """Survival share from opening (0년 = 100%), y fixed to 0~100%."""
+    return alt.Chart(df).mark_line(point=True, color=CHART_COLOR, strokeWidth=2).encode(
+        x=alt.X("개업 후:N", sort=list(df["개업 후"]), title="개업 후"),
+        y=alt.Y("생존 비율:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%"), title="살아남은 업소 비율"),
+        tooltip=["개업 후", alt.Tooltip("생존 비율:Q", format=".1%")],
+    )
+
+
+def timing_chart(df: pd.DataFrame) -> alt.Chart:
+    """Closure share per 6-month bin, bins kept in time order."""
+    return alt.Chart(df).mark_bar(color=CHART_COLOR, cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+        x=alt.X("구간:N", sort=list(df["구간"]), title="개업 후"),
+        y=alt.Y("폐업 비율:Q", axis=alt.Axis(format="%"), title="폐업 비율"),
+        tooltip=["구간", alt.Tooltip("폐업 비율:Q", format=".1%")],
+    )
+
 
 _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$&])")
 
@@ -35,6 +57,8 @@ GEO_ERR = {
     "timeout": "주소 검색이 지연되고 있습니다. 잠시 뒤 다시 시도해 주세요.",
     "quota": "주소 검색 이용 한도에 도달했습니다. 잠시 뒤 다시 시도해 주세요.",
     "error": "주소 검색 중 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.",
+    "no_key": "주소 검색 키가 설정되지 않았습니다. 프로젝트 키 파일의 KAKAO_REST_KEY를 확인한 뒤 앱을 다시 시작해 주세요.",
+    "auth": "주소 검색 키 인증에 실패했습니다. KAKAO_REST_KEY 값을 확인해 주세요.",
 }
 PARTIAL_ERR = {
     "model_load_failed": "위험 등급을 불러오지 못했습니다.",
@@ -53,7 +77,8 @@ def render_form() -> dict | None:
         st.caption("주소는 카카오로 전송됩니다. 이름·연락처 등 개인정보는 입력하지 마세요.")
         c1, c2 = st.columns(2)
         floor = c1.number_input("층 (지하 1층은 -1)", min_value=-3, max_value=50, value=1, step=1)
-        area = c2.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, value=30.0, step=1.0)
+        area = c2.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, value=30.0, step=1.0,
+                               help="계약서·건축물대장의 영업장 면적 기준. 같은 호실 판정은 이 값의 ±15%로 합니다.")
         c3, c4 = st.columns(2)
         industry = c3.selectbox("업종", INDUSTRIES)
         franchise = c4.radio("가맹점 여부", ("아니오", "예"), horizontal=True)
@@ -124,20 +149,21 @@ def render_result(outcome) -> None:
             _lines(secs["risk"])
         if r.factors:
             for f in r.factors:
-                way = "높이는 쪽" if f.contribution > 0 else "낮추는 쪽"
+                way = "등급을 높이는 쪽" if f.contribution > 0 else "등급을 낮추는 쪽"
                 st.markdown(f"- {esc(FEATURE_LABEL.get(f.feature, f.feature))}: {way}")
 
     if c is not None and (c.survival or c.timing):
         st.subheader("같은 조건 업소의 생존 곡선")
         if c.survival:
-            df = pd.DataFrame({"생존 비율": [c.survival[k] for k in (12, 24, 36) if k in c.survival]},
-                              index=[f"{k // 12}년" for k in (12, 24, 36) if k in c.survival])
-            st.line_chart(df, color=CHART_COLOR, y_label="살아남은 업소 비율")
+            months = [k for k in (12, 24, 36) if k in c.survival]
+            df = pd.DataFrame({"개업 후": ["0년"] + [f"{k // 12}년" for k in months],
+                               "생존 비율": [1.0] + [float(c.survival[k]) for k in months]})
+            st.altair_chart(survival_chart(df), use_container_width=True)
         if c.timing:
-            labels = ["1~6개월", "6~12", "12~18", "18~24", "24~30", "30~36"][: len(c.timing)]
-            st.caption("폐업 시기 분포 (6개월 구간별 폐업 비율)")
-            st.bar_chart(pd.DataFrame({"폐업 비율": list(c.timing)}, index=labels),
-                         color=CHART_COLOR, y_label="폐업 비율")
+            labels = TIMING_LABELS[: len(c.timing)]
+            st.caption("폐업 시기 분포 (개업 후 6개월 구간별 폐업 비율)")
+            df = pd.DataFrame({"구간": labels, "폐업 비율": [float(v) for v in c.timing]})
+            st.altair_chart(timing_chart(df), use_container_width=True)
 
     h = result.history
     st.subheader(esc(secs["history"].title) if "history" in secs else "이 호실의 이력")

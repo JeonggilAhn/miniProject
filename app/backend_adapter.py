@@ -7,6 +7,7 @@ core 가 import 되면 validate_input -> geocode -> run -> apply_tier -> render_
 from __future__ import annotations
 
 import importlib
+import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -15,8 +16,14 @@ _MODULES = ("core", "core.pipeline", "core.validation", "core.geocode", "core.re
 
 
 def _load_backend():
-    """(함수 dict, 가짜 사용 여부). core 에 필요한 이름이 다 있어야 진짜로 본다."""
+    """(함수 dict, 가짜 사용 여부). core 에 필요한 이름이 다 있어야 진짜로 본다.
+
+    SITE_FAKE_BACKEND=1 이면 core 가 있어도 가짜를 쓴다 (화면 테스트가 카카오를 부르지 않게).
+    """
     found: dict[str, Any] = {}
+    if os.environ.get("SITE_FAKE_BACKEND") == "1":
+        from app import fake_result as fk
+        return {n: getattr(fk, n) for n in _NAMES}, True
     for mod_name in _MODULES:
         try:
             mod = importlib.import_module(mod_name)

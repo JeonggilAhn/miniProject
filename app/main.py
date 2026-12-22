@@ -1,4 +1,5 @@
 """이 자리, 괜찮을까? 화면. 실행: streamlit run app/main.py"""
+import os
 import sys
 from pathlib import Path
 
@@ -7,6 +8,13 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import streamlit as st  # noqa: E402
+
+if os.environ.get("SITE_FAKE_BACKEND") != "1":
+    try:  # runtime keys only (KAKAO_REST_KEY, GROQ_API_KEY); existing env wins
+        from core import load_runtime_keys  # noqa: E402
+        load_runtime_keys()
+    except ImportError:
+        pass
 
 from app import backend_adapter, screens  # noqa: E402
 
