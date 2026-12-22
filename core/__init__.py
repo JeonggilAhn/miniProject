@@ -6,9 +6,10 @@ for _name in ("requests", "urllib3"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 from .geocode import geocode  # noqa: E402
+from .keyfile import load_runtime_keys  # noqa: E402
 from .pipeline import apply_tier, render_report, run  # noqa: E402
 from .types import ArtifactError, GeocodeError, InputError  # noqa: E402
 from .validate import validate_input  # noqa: E402
 
-__all__ = ["validate_input", "geocode", "run", "apply_tier", "render_report",
+__all__ = ["validate_input", "geocode", "run", "apply_tier", "render_report", "load_runtime_keys",
            "InputError", "GeocodeError", "ArtifactError"]

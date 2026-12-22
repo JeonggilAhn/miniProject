@@ -43,6 +43,8 @@ def _get(path: str, params: dict, key: str, deadline: float) -> dict:
         raise GeocodeError("error") from None
     if resp.status_code == 429:
         raise GeocodeError("quota")
+    if resp.status_code in (401, 403):
+        raise GeocodeError("auth")
     if resp.status_code != 200:
         log.warning("kakao http %s", resp.status_code)
         raise GeocodeError("error")
@@ -64,8 +66,8 @@ def make_road_key(gu: str, road_name: str, main_no, sub_no) -> str:
     return f"{gu}|{normalize_road_name(road_name)}|{_num(main_no)}-{_num(sub_no)}"
 
 
-def make_jibun_key(dong: str, main_no, sub_no) -> str:
-    return f"{_WS.sub('', dong or '')}|{_num(main_no)}-{_num(sub_no)}"
+def make_jibun_key(gu: str, dong: str, main_no, sub_no) -> str:
+    return f"{gu}|{_WS.sub('', dong or '')}|{_num(main_no)}-{_num(sub_no)}"
 
 
 def parse_document(doc: dict) -> tuple[Location, tuple[str, str] | None]:
@@ -84,7 +86,7 @@ def parse_document(doc: dict) -> tuple[Location, tuple[str, str] | None]:
                                  road.get("sub_building_no"))
     jibun_key = ""
     if addr.get("region_3depth_name"):
-        jibun_key = make_jibun_key(addr["region_3depth_name"], addr.get("main_address_no"),
+        jibun_key = make_jibun_key(gu, addr["region_3depth_name"], addr.get("main_address_no"),
                                    addr.get("sub_address_no"))
     if not road_key and not jibun_key:
         raise GeocodeError("not_found")
@@ -111,7 +113,7 @@ def _region_h(x: str, y: str, key: str, deadline: float) -> tuple[str | None, st
 def geocode(address: str) -> Location:
     key = os.environ.get("KAKAO_REST_KEY")
     if not key:
-        raise GeocodeError("error")
+        raise GeocodeError("no_key")
     query = _WS.sub(" ", address or "").strip()
     if not query:
         raise GeocodeError("not_found")

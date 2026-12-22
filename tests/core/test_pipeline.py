@@ -9,7 +9,7 @@ from core import apply_tier, render_report, run
 from core import artifacts
 from core.types import ArtifactError, Location, SiteQuery
 
-LOC = Location("노원구|상계로|12-0", "상계동|100-1", "노원구", "11350600", "상계1동")
+LOC = Location("노원구|상계로|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")
 Q = SiteQuery("서울 노원구 상계로 12 비밀빌딩", 1, 30.0, "호프·치킨", False, "member")
 
 

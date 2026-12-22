@@ -31,7 +31,7 @@ def art_env(dummy_dir, monkeypatch):
 def spots_df(rows):
     """rows: (floors, area, industry, open, close) -> synthetic spots on one building."""
     return pd.DataFrame([{
-        "road_key": "노원구|상계로|12-0", "jibun_key": "상계동|100-1", "floors": fl, "area": ar,
+        "road_key": "노원구|상계로|12-0", "jibun_key": "노원구|상계동|100-1", "floors": fl, "area": ar,
         "industry": ind, "open_date": op, "close_date": cl, "is_open": cl is None}
         for fl, ar, ind, op, cl in rows])
 

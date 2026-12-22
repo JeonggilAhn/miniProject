@@ -6,7 +6,7 @@ from core.types import SpotHistory
 
 from .conftest import D, spots_df
 
-RK, JK = "노원구|상계로|12-0", "상계동|100-1"
+RK, JK = "노원구|상계로|12-0", "노원구|상계동|100-1"
 BASE = 40.0
 
 
