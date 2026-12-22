@@ -100,7 +100,7 @@ def test_spots_has_no_name_or_licence_columns(tmp_path):
     assert pd.isna(spots.loc[0, "op_tenure_bin"])  # 교체 1번이라 구간 없음
     banned = {"사업장명", "bssh_nm", "prmt_no", "chng_dt", "관리번호", "mfds_name"}
     assert not banned & set(spots.columns)
-    assert list(spots.columns)[-5:] == O.OP_COLS
+    assert list(spots.columns)[-7:] == O.OP_COLS
 
 
 def test_tenure_seq_from_open_date_in_order():
@@ -114,3 +114,11 @@ def test_short_share_by_industry():
     s = pd.DataFrame({"industry": ["한식", "한식", "카페"],
                       "op_tenures": ["lt1y,ge3y", "lt1y", None]})
     assert O.short_share(s) == {"한식": {"share": round(2 / 3, 4), "n": 3}}
+
+
+def test_year_and_sure_seq():
+    d = pd.to_datetime(["2005-03-01", "2003-01-01"])
+    assert O.year_seq(pd.Timestamp("1997-09-23"), d) == "1997,2003,2005"
+    r = pd.DataFrame({"dt": d, "sure": [False, True]})
+    assert O.sure_seq(r) == "1,0"
+    assert O.year_seq(pd.Timestamp("1997-09-23"), []) is None and O.sure_seq(None) is None

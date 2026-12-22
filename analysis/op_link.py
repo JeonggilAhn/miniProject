@@ -13,7 +13,7 @@ import pandas as pd
 MFDS_FILE = "mfds_changes/mfds_changes_seoul.parquet"
 LINK_FILE = "mfds_changes/op_link.parquet"      # raw 전용 중간 산출물 (상호·관리번호·prmt_no 포함)
 SECTOR_MFDS = {"일반음식점": "일반", "휴게음식점": "휴게"}
-OP_COLS = ["op_info", "op_changes", "op_changes_sure", "op_tenure_bin", "op_tenures"]
+OP_COLS = ["op_info", "op_changes", "op_changes_sure", "op_tenure_bin", "op_tenures", "op_years", "op_sure_seq"]
 TENURE_LABELS = ["lt1y", "1to3y", "ge3y"]
 
 
@@ -79,6 +79,21 @@ def tenure_seq(open_date, dates) -> str | None:
     return ",".join(_bin(x) for x in days)
 
 
+def year_seq(open_date, dates) -> str | None:
+    """인허가 연도 + 교체 연도를 순서대로 쉼표로 (연도만, 월·일 없음). 운영자 k = years[k-1]~years[k]."""
+    if dates is None or len(dates) == 0 or pd.isna(open_date):
+        return None
+    d = sorted(pd.to_datetime(pd.Series(list(dates))))
+    return ",".join(str(y) for y in [pd.Timestamp(open_date).year] + [x.year for x in d])
+
+
+def sure_seq(rows: pd.DataFrame | None) -> str | None:
+    """교체마다 확실(1)/추정(0)을 날짜 순서대로."""
+    if rows is None or len(rows) == 0:
+        return None
+    return ",".join("1" if s else "0" for s in rows.sort_values("dt")["sure"])
+
+
 def short_share(spots: pd.DataFrame) -> dict:
     """업종별: 연결된 영업 중 인허가의 지난 운영자 중 1년 안에 넘긴 비율 (+ 운영자 수)."""
     t = spots.loc[spots["op_tenures"].notna(), ["industry", "op_tenures"]].copy()
@@ -137,9 +152,13 @@ def summarize(linked: pd.DataFrame, rep: pd.DataFrame) -> pd.DataFrame:
     seqs = g["dt"].apply(list)
     o["op_tenures"] = [tenure_seq(op, seqs.get(p)) if isinstance(p, str) else None
                        for op, p in zip(o["open"], o["prmt_no"])]
+    o["op_years"] = [year_seq(op, seqs.get(p)) if isinstance(p, str) else None
+                     for op, p in zip(o["open"], o["prmt_no"])]
+    groups = dict(tuple(rep.groupby("prmt_no")))
+    o["op_sure_seq"] = [sure_seq(groups.get(p)) if isinstance(p, str) else None for p in o["prmt_no"]]
     m = o["op_info"] == "matched"
     o.loc[m, ["op_changes", "op_changes_sure"]] = o.loc[m, ["op_changes", "op_changes_sure"]].fillna(0)
-    o.loc[~m, ["op_changes", "op_changes_sure", "op_tenure_bin", "op_tenures"]] = np.nan
+    o.loc[~m, ["op_changes", "op_changes_sure", "op_tenure_bin", "op_tenures", "op_years", "op_sure_seq"]] = np.nan
     o["op_changes"] = o["op_changes"].astype("Int64")
     o["op_changes_sure"] = o["op_changes_sure"].astype("Int64")
     return o
@@ -150,7 +169,9 @@ def default_columns(n: int) -> pd.DataFrame:
                          "op_changes": pd.array([pd.NA] * n, dtype="Int64"),
                          "op_changes_sure": pd.array([pd.NA] * n, dtype="Int64"),
                          "op_tenure_bin": pd.Series([None] * n, dtype=object),
-                         "op_tenures": pd.Series([None] * n, dtype=object)})
+                         "op_tenures": pd.Series([None] * n, dtype=object),
+                         "op_years": pd.Series([None] * n, dtype=object),
+                         "op_sure_seq": pd.Series([None] * n, dtype=object)})
 
 
 def add_operator_columns(spots: pd.DataFrame, d: pd.DataFrame, raw: pd.DataFrame, raw_dir) -> tuple[pd.DataFrame, dict]:
