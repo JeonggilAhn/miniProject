@@ -10,6 +10,13 @@ CSS = """<style>
 .st-key-banner_small p { font-size: 14px; opacity: .85; margin: 0; }
 .st-key-banner_big p { font-size: 30px; font-weight: 700; line-height: 1.35; margin: 6px 0; }
 .st-key-banner_sub p { font-size: 14px; opacity: .9; margin: 0; }
+[class*="st-key-opc_"] { border-radius: 8px; padding: 6px 4px; text-align: center; }
+[class*="st-key-opc_"] p { font-size: 13px; font-weight: 600; margin: 0; }
+[class*="st-key-opc_lt1y"] { background: #F6D5CF; } [class*="st-key-opc_lt1y"] p { color: #8A2A1B; }
+[class*="st-key-opc_1to3y"] { background: #FBE7C6; } [class*="st-key-opc_1to3y"] p { color: #7A4B00; }
+[class*="st-key-opc_ge3y"] { background: #CFE8E9; } [class*="st-key-opc_ge3y"] p { color: #1F6F75; }
+[class*="st-key-opc_now"] { border: 1.5px dashed #1F6F75; } [class*="st-key-opc_now"] p { color: #1F6F75; }
+.st-key-opsum p { font-size: 15px; font-weight: 700; margin: 6px 0 0; }
 .st-key-banner_note { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.35); }
 .st-key-banner_note p { font-size: 14px; font-weight: 600; margin: 0; }
 [class*="st-key-card"], [class*="st-key-qrow_"], [class*="st-key-panel"], .st-key-timeline {

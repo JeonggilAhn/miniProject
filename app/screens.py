@@ -519,14 +519,7 @@ def _history_detail(result, secs) -> None:
     st.markdown(f"**이력 상세 · {LEVEL_LABEL.get(h.level, '확인 불가')}**")
     if "history" in secs:
         _lines(secs["history"], skip=(OPERATOR_NOTE,))
-    n_op = getattr(h, "n_operator_changes", None)
-    if n_op is not None:
-        sure = getattr(h, "n_operator_changes_sure", None)
-        sure_txt = f"(확실 {sure}번)" if sure is not None else ""
-        st.markdown(f"폐업 {h.n_closed}곳 · 지금 인허가 안 운영자 교체 {n_op}번{sure_txt}")
-        tenure = TENURE_LABEL.get(getattr(h, "operator_tenure_bin", None) or "")
-        if n_op >= 3 and tenure:
-            st.markdown(f"지난 운영자 운영 기간: {tenure}")
+    if getattr(h, "n_operator_changes", None):
         st.caption(OPERATOR_NOTE)
 
 
@@ -626,6 +619,44 @@ def render_charts(result) -> None:
             _survival_block(c)
 
 
+OP_CHIP = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상", "now": "지금"}
+OP_CHAIN_COLS = 7
+
+
+def op_chain_summary(h) -> str | None:
+    """'지난 운영자 5명 중 2명이 1년 안에 넘김 · 서울 일식 평균 18%'. 구간이 없으면 None."""
+    t = getattr(h, "operator_tenures", None)
+    if not t:
+        return None
+    k = sum(1 for b in t if b == "lt1y")
+    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘김"
+    share, ind = getattr(h, "operator_short_share", None), getattr(h, "open_industry", None)
+    if share is not None and ind:
+        s += f" · 서울 {esc(ind)} 평균 {share * 100:.0f}%"
+    return s
+
+
+def render_operator_chain(h) -> None:
+    """지난 운영자별 운영 기간 구간을 순서대로 칩으로. 날짜·지금 운영자 기간은 보이지 않는다."""
+    t = getattr(h, "operator_tenures", None)
+    if not t:
+        return
+    with st.container(key="opchain"):
+        st.markdown("**운영자가 이어진 순서** (지금 인허가 안, 운영 기간 구간)")
+        chips = list(t) + ["now"]
+        for start in range(0, len(chips), OP_CHAIN_COLS):
+            cols = st.columns(OP_CHAIN_COLS, gap="small")
+            for j, (col, b) in enumerate(zip(cols, chips[start:start + OP_CHAIN_COLS])):
+                with col:
+                    with st.container(key=f"opc_{b}_{start + j}"):
+                        st.markdown(OP_CHIP[b])
+        summary = op_chain_summary(h)
+        if summary:
+            with st.container(key="opsum"):
+                st.markdown(summary)
+        st.caption("1년 안에 넘긴 양도는 창업 실패일 가능성이 있지만, 이 자료로 확정할 수는 없습니다.")
+
+
 def open_now_text(h) -> str:
     """'지금 영업 중 · 중국식 · 운영자 교체 5번(확실 4번)'. 업종·교체가 없으면 그 부분만 생략. 개업 시점·기간은 쓰지 않는다."""
     scope = getattr(h, "operator_scope", None) or ("floor" if getattr(h, "level", None) == "floor" else None)
@@ -664,6 +695,7 @@ def render_timeline(result) -> None:
             n_op = getattr(h, "n_operator_changes", None)
             with st.container(key="tlnow"):
                 st.markdown(open_now_text(h))
+            render_operator_chain(h)
             if n_op is not None:
                 st.caption(OPERATOR_NOTE)
         elif entries:

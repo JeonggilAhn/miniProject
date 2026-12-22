@@ -68,9 +68,11 @@ def _operator_fields(level: str, group: list[dict]) -> dict:
     if sure is not None:
         sure = min(sure, n)
     tenure = r["op_bin"] if n >= TENURE_MIN_CHANGES and r["op_bin"] in TENURE_BINS else None
+    seq = tuple(r["op_seq"].split(",")) if r.get("op_seq") else ()
+    seq = seq if len(seq) == n and all(b in TENURE_BINS for b in seq) else None
     return {"operator_info": "matched", "n_operator_changes": n,
             "n_operator_changes_sure": sure, "operator_tenure_bin": tenure,
-            "operator_scope": level}
+            "operator_tenures": seq or None, "operator_scope": level}
 
 
 def _rec(row) -> dict:
@@ -87,6 +89,7 @@ def _rec(row) -> dict:
         "op_changes": _op_int(row.get("op_changes")),
         "op_sure": _op_int(row.get("op_changes_sure")),
         "op_bin": _op_str(row.get("op_tenure_bin")),
+        "op_seq": _op_str(row.get("op_tenures")),
     }
 
 

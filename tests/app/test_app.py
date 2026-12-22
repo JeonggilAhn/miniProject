@@ -96,8 +96,9 @@ def test_pills_and_franchise_passed_through():
 def test_operator_fields_shown_and_hidden():
     t = _text(_run("노원로 교체"))
     assert "폐업 3곳 · 교체 4번" in t
-    assert "운영자 교체 4번(확실 2번)" in t and "양도(권리금 거래)" in t
-    assert "지난 운영자 운영 기간: 1~3년" in t
+    assert "양도(권리금 거래)" in t  # 상세는 안내만 (교체 수 줄은 리포트 문장과 겹쳐 제거)
+    t = _text(_run("노원로 교체 영업중"))
+    assert "운영자 교체 4번(확실 2번)" in t and "운영자가 이어진 순서" in t
     t = _text(_run("노원로 1"))
     assert "운영자 교체" not in t
 
@@ -526,3 +527,12 @@ def test_typed_area_kept_on_new_address():
     at.sidebar.number_input[1].set_value(45.0)
     at.sidebar.button[0].click().run()
     assert at.session_state["outcome"].result.query.area == 45.0
+
+
+def test_operator_chain_chips_and_summary():
+    at = _run("노원로 교체 영업중")
+    assert not at.exception
+    t = _clean(at)
+    assert "운영자가 이어진 순서" in t and "지난 운영자 4명 중 2명이 1년 안에 넘김 · 서울 중국식 평균 18%" in t
+    assert "창업 실패일 가능성" in t
+    assert t.count("지금 인허가 안 운영자 교체") == 0  # 상세 중복 줄 제거

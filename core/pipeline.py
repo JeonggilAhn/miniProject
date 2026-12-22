@@ -54,6 +54,10 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
     try:
         base = float(art.baseline["closed_mean_months"][query.industry])
         hist = history_mod.judge(art.spots, loc.road_key, loc.jibun_key, query.floor, query.area, base)
+        if hist.operator_tenures:
+            share = (art.baseline.get("op_short_share") or {}).get(hist.open_industry or query.industry) or {}
+            if share.get("share") is not None:
+                hist = replace(hist, operator_short_share=float(share["share"]))
         questions = build_questions(hist, query.industry)
     except Exception as exc:
         log.warning("history failed: %s", type(exc).__name__)
@@ -162,9 +166,21 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
         line = f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았고, 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
     else:
         line = f"지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
-    if n >= 3 and h.operator_tenure_bin in _TENURE_KO:
+    if h.operator_tenures:
+        line += " " + short_tenure_sentence(h)
+    elif n >= 3 and h.operator_tenure_bin in _TENURE_KO:
         line += f" 지난 운영자의 운영 기간은 대체로 {_TENURE_KO[h.operator_tenure_bin]}입니다."
     return (line, OPERATOR_NOTE) if n else (line,)
+
+
+def short_tenure_sentence(h: SpotHistory) -> str:
+    """'지난 운영자 5명 중 2명이 1년 안에 넘겼습니다 (서울 일식 평균 18%).' 날짜는 쓰지 않는다."""
+    t = h.operator_tenures or ()
+    k = sum(1 for b in t if b == "lt1y")
+    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼습니다"
+    if h.operator_short_share is not None and h.open_industry:
+        s += f" (서울 {h.open_industry} 평균 {h.operator_short_share * 100:.0f}%)"
+    return s + "."
 
 
 def _sales_lines(s, q: SiteQuery, loc: Location, demo: bool) -> tuple[str, ...]:
