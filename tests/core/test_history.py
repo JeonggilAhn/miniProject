@@ -108,7 +108,10 @@ def test_rule4():
 
 
 def test_rule5_6():
-    assert rules(H(level="floor", n=2)) == [5]
+    assert rules(H(level="floor", n=2)) == [7, 5]
+    assert rules(H(level="floor", n=1)) == [5]
+    assert rules(H(level="building", n=3)) == [7, 5]
+    assert rules(H(level="building", n=0)) == [5]
     assert rules(H(level="none")) == [6]
 
 
