@@ -495,3 +495,13 @@ def test_area_mismatch_notice_and_button():
 def test_area_notice_hidden_when_close_or_not_floor():
     assert not any("같은 층 기록 면적" in i.value for i in _run("노원로 같은층", area=41.0).info)
     assert not any("같은 층 기록 면적" in i.value for i in _run("노원로 1").info)
+
+
+def test_divergence_banner():
+    from types import SimpleNamespace as N
+    div = N(sentence="이유")
+    r = N(result=None)
+    res = N(risk=N(grade="high", divergence=div), cohort=N(rate_2y=0.172))
+    t = screens.divergence_banner(res)
+    assert "'높음'으로" in t and "17.2%" in t and "실측치를 먼저" in t
+    assert screens.divergence_banner(N(risk=N(grade="high", divergence=None), cohort=N(rate_2y=0.2))) is None

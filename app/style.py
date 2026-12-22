@@ -10,6 +10,8 @@ CSS = """<style>
 .st-key-banner_small p { font-size: 14px; opacity: .85; margin: 0; }
 .st-key-banner_big p { font-size: 30px; font-weight: 700; line-height: 1.35; margin: 6px 0; }
 .st-key-banner_sub p { font-size: 14px; opacity: .9; margin: 0; }
+.st-key-banner_note { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.35); }
+.st-key-banner_note p { font-size: 14px; font-weight: 600; margin: 0; }
 [class*="st-key-card"], [class*="st-key-qrow_"], [class*="st-key-panel"], .st-key-timeline {
   background: #FFFFFF; border: 0; border-radius: 16px; padding: 16px 18px;
   box-shadow: 0 1px 2px rgba(16,42,44,.06), 0 4px 16px rgba(16,42,44,.05);
@@ -22,6 +24,7 @@ CSS = """<style>
 .st-key-gradebig_low p { color: #1E7A57; }
 .st-key-gradebig_mid p { color: #A86400; }
 .st-key-gradebig_high p { color: #B42318; }
+[class*="st-key-gradebig_"][class*="_div"] p { color: #5B6B6D; font-size: 18px; }
 [class*="st-key-bar_"] { height: 8px !important; min-height: 8px; border-radius: 4px; background: #D9E4E5; padding: 0; overflow: hidden; }
 .st-key-bar_on_low { background: #3BA17A; }
 .st-key-bar_on_mid { background: #E0A030; }

@@ -358,6 +358,15 @@ def _input_summary(result) -> str:
 
 
 
+def divergence_banner(result) -> str | None:
+    """실측치와 보조 등급이 엇갈릴 때 배너에 붙는 한 줄. 아니면 None."""
+    r, c = result.risk, result.cohort
+    if r is None or c is None or r.divergence is None or not r.divergence.sentence:
+        return None
+    return (f"보조 위험 등급은 '{GRADE_LABEL.get(r.grade, '?')}'으로 이 실측치({c.rate_2y * 100:.1f}%)와 다릅니다. "
+            "판단은 실측치를 먼저 보세요.")
+
+
 def render_banner(result) -> None:
     with st.container(key="banner"):
         c = result.cohort
@@ -381,6 +390,10 @@ def render_banner(result) -> None:
                     st.markdown(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'}, "
                                 f"표본 {c.n:,}곳 · 서울 {esc(c.industry)} 전체 {c.overall_rate_2y * 100:.1f}%보다 "
                                 f"{abs(diff):.1f}%p {'높음' if diff >= 0 else '낮음'}")
+                note = divergence_banner(result)
+                if note:
+                    with st.container(key="banner_note"):
+                        st.markdown(esc(note))
 
 
 def _failed(msg: str) -> None:
@@ -429,8 +442,9 @@ def _card_risk(result, secs) -> None:
         _failed("위험 등급을 불러오지 못했습니다.")
         return
     grades = ("low", "mid", "high")
-    with st.container(key=f"gradebig_{r.grade}"):
-        st.markdown(GRADE_LABEL.get(r.grade, "?"))
+    diverged = r.divergence is not None and bool(r.divergence.sentence)
+    with st.container(key=f"gradebig_{r.grade}" + ("_div" if diverged else "")):
+        st.markdown(GRADE_LABEL.get(r.grade, "?") + (" · 실측과 다름" if diverged else ""))
     bars = st.columns(3, gap="small")
     for col, g in zip(bars, grades):
         with col:
@@ -457,7 +471,8 @@ def _card_history(result, secs) -> None:
         return
     st.markdown(f"**{HISTORY_TITLE.get(h.level, '이 호실의 이력')}**")
     n_op = getattr(h, "n_operator_changes", None)
-    closed = f"{CLOSED_PREFIX.get(h.level, '')}폐업 {h.n_closed}곳"
+    closed = (f"{CLOSED_PREFIX.get(h.level, '')}폐업 {h.n_closed}곳" if h.n_closed
+              else f"{CLOSED_PREFIX.get(h.level, '')}폐업 기록 없음")
     if h.level == "none":
         value = "없음"
     elif n_op is not None:
@@ -541,7 +556,8 @@ def by_area_chart(rows) -> alt.LayerChart:
         "구간": [f"{r.area_bin}㎡" for r in rows],
         "폐업률": [float(r.rate_2y) if r.rate_2y is not None else 0.0 for r in rows],
         "내 구간": [bool(r.is_mine) for r in rows],
-        "라벨": [f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족" for r in rows],
+        "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족")
+                 + (" · 내 조건" if r.is_mine else "") for r in rows],
     })
     base = alt.Chart(data).encode(
         y=alt.Y("구간:N", sort=list(data["구간"]), title=None, axis=alt.Axis(labelAngle=0)),
