@@ -13,7 +13,7 @@ import pandas as pd
 MFDS_FILE = "mfds_changes/mfds_changes_seoul.parquet"
 LINK_FILE = "mfds_changes/op_link.parquet"      # raw 전용 중간 산출물 (상호·관리번호·prmt_no 포함)
 SECTOR_MFDS = {"일반음식점": "일반", "휴게음식점": "휴게"}
-OP_COLS = ["op_info", "op_changes", "op_changes_sure", "op_tenure_bin"]
+OP_COLS = ["op_info", "op_changes", "op_changes_sure", "op_tenure_bin", "op_tenures"]
 TENURE_LABELS = ["lt1y", "1to3y", "ge3y"]
 
 
@@ -62,6 +62,32 @@ def tenure_bin(dates) -> str | None:
     return "1to3y" if med < 365 * 3 else "ge3y"
 
 
+def _bin(days: float) -> str:
+    return "lt1y" if days < 365 else ("1to3y" if days < 365 * 3 else "ge3y")
+
+
+def tenure_seq(open_date, dates) -> str | None:
+    """지난 운영자별 운영 기간 구간을 순서대로 쉼표로 잇는다 (지금 운영자는 넣지 않음).
+
+    1번째 = 인허가일 -> 1번째 교체, k번째 = (k-1)번째 교체 -> k번째 교체. 날짜는 남기지 않는다.
+    """
+    if dates is None or len(dates) == 0 or pd.isna(open_date):
+        return None
+    d = np.sort(pd.to_datetime(pd.Series(list(dates))).values)
+    starts = np.concatenate([[np.datetime64(pd.Timestamp(open_date))], d[:-1]])
+    days = np.maximum((d - starts).astype("timedelta64[D]").astype(int), 0)
+    return ",".join(_bin(x) for x in days)
+
+
+def short_share(spots: pd.DataFrame) -> dict:
+    """업종별: 연결된 영업 중 인허가의 지난 운영자 중 1년 안에 넘긴 비율 (+ 운영자 수)."""
+    t = spots.loc[spots["op_tenures"].notna(), ["industry", "op_tenures"]].copy()
+    t["bins"] = t["op_tenures"].str.split(",")
+    t = t.explode("bins")
+    g = t.groupby("industry")["bins"]
+    return {ind: {"share": round(float((s == "lt1y").mean()), 4), "n": int(len(s))} for ind, s in g}
+
+
 def mfds_licences(m: pd.DataFrame) -> pd.DataFrame:
     """식약처 쪽 인허가 1행(prmt_no, 정규화 상호, 자치구, 업종, 연도). 일반/휴게만."""
     m = m.drop_duplicates()
@@ -108,9 +134,12 @@ def summarize(linked: pd.DataFrame, rep: pd.DataFrame) -> pd.DataFrame:
     agg = pd.DataFrame({"op_changes": g.size(), "op_changes_sure": g["sure"].sum().astype(int)})
     agg["op_tenure_bin"] = g["dt"].apply(tenure_bin)
     o = linked.join(agg, on="prmt_no")
+    seqs = g["dt"].apply(list)
+    o["op_tenures"] = [tenure_seq(op, seqs.get(p)) if isinstance(p, str) else None
+                       for op, p in zip(o["open"], o["prmt_no"])]
     m = o["op_info"] == "matched"
     o.loc[m, ["op_changes", "op_changes_sure"]] = o.loc[m, ["op_changes", "op_changes_sure"]].fillna(0)
-    o.loc[~m, ["op_changes", "op_changes_sure", "op_tenure_bin"]] = np.nan
+    o.loc[~m, ["op_changes", "op_changes_sure", "op_tenure_bin", "op_tenures"]] = np.nan
     o["op_changes"] = o["op_changes"].astype("Int64")
     o["op_changes_sure"] = o["op_changes_sure"].astype("Int64")
     return o
@@ -120,7 +149,8 @@ def default_columns(n: int) -> pd.DataFrame:
     return pd.DataFrame({"op_info": ["none"] * n,
                          "op_changes": pd.array([pd.NA] * n, dtype="Int64"),
                          "op_changes_sure": pd.array([pd.NA] * n, dtype="Int64"),
-                         "op_tenure_bin": pd.Series([None] * n, dtype=object)})
+                         "op_tenure_bin": pd.Series([None] * n, dtype=object),
+                         "op_tenures": pd.Series([None] * n, dtype=object)})
 
 
 def add_operator_columns(spots: pd.DataFrame, d: pd.DataFrame, raw: pd.DataFrame, raw_dir) -> tuple[pd.DataFrame, dict]:

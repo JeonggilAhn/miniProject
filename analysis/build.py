@@ -18,7 +18,7 @@ from .clean import CUTOFF, add_franchise, clean
 from .cohort import (INDUSTRIES, build_cohort_table, closed_mean_months, cohort_members, overall_rate_2y)
 from .keys import add_keys
 from .load import SECTOR, load_raw
-from .op_link import add_operator_columns
+from .op_link import add_operator_columns, short_share
 from .model import NUM, TRAIN_START, fit_evaluate, prepare, split
 from .review import review_sample
 from .sales import build_sales, load_current_dongs
@@ -131,6 +131,9 @@ def main(root="."):
 
     # 6. baseline
     base = {"overall_rate_2y": round(overall_rate_2y(d), 4), "closed_mean_months": closed_mean_months(d)}
+    if op["mfds"]:
+        base["op_short_share"] = short_share(spots)  # 업종별 지난 운영자 중 1년 안에 넘긴 비율
+        print(f"  1년 안에 넘긴 운영자 비율 {base['op_short_share']}")
     (out / "baseline.json").write_text(json.dumps(base, ensure_ascii=False, indent=1), encoding="utf-8")
     n_in = int(((d["open"] >= "2015-01-01") & (d["open"] <= "2024-12-16")).sum())
     print(f"baseline.json overall_rate_2y {base['overall_rate_2y']:.1%} (n {n_in:,}), 폐업 평균 개월 {base['closed_mean_months']}")
