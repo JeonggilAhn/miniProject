@@ -1,14 +1,16 @@
 """Kakao Local address search -> Location. Memory cache only; raw responses never leave this module."""
 from __future__ import annotations
 
+import dataclasses
 import logging
+import math
 import os
 import re
 import time
 
 import requests
 
-from .types import GeocodeError, Location
+from .types import GeocodeError, InputError, Location
 
 log = logging.getLogger("core.geocode")
 
@@ -17,11 +19,15 @@ CALL_TIMEOUT = 2.0
 TOTAL_BUDGET = 3.0
 _CACHE_MAX = 256
 _cache: dict[str, Location] = {}
+_point_cache: dict[str, tuple[Location, str]] = {}
 _WS = re.compile(r"\s+")
+_SEOUL_LAT = (37.41, 37.72)
+_SEOUL_LNG = (126.76, 127.19)
 
 
 def clear_cache() -> None:
     _cache.clear()
+    _point_cache.clear()
 
 
 def _num(value) -> int:
@@ -70,6 +76,22 @@ def make_jibun_key(gu: str, dong: str, main_no, sub_no) -> str:
     return f"{gu}|{_WS.sub('', dong or '')}|{_num(main_no)}-{_num(sub_no)}"
 
 
+def _to_float(value) -> float | None:
+    try:
+        v = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _latlng(x, y) -> tuple[float | None, float | None]:
+    """Kakao x=lng, y=lat. Both must parse and lie in the valid WGS84 range, else (None, None)."""
+    lng, lat = _to_float(x), _to_float(y)
+    if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return None, None
+    return lat, lng
+
+
 def parse_document(doc: dict) -> tuple[Location, tuple[str, str] | None]:
     """Return Location (dong fields from h_code only) and (x, y) when h_code is empty."""
     addr = doc.get("address") or {}
@@ -98,7 +120,8 @@ def parse_document(doc: dict) -> tuple[Location, tuple[str, str] | None]:
         x, y = doc.get("x"), doc.get("y")
         if x and y:
             need_coord = (str(x), str(y))
-    return Location(road_key, jibun_key, gu, dong_code, dong_name), need_coord
+    lat, lng = _latlng(doc.get("x"), doc.get("y"))
+    return Location(road_key, jibun_key, gu, dong_code, dong_name, lat, lng), need_coord
 
 
 def _region_h(x: str, y: str, key: str, deadline: float) -> tuple[str | None, str | None]:
@@ -108,6 +131,53 @@ def _region_h(x: str, y: str, key: str, deadline: float) -> tuple[str | None, st
             code = str(doc.get("code") or "")
             return (code[:8] if len(code) >= 8 else None), (doc.get("region_3depth_name") or None)
     return None, None
+
+
+def _coord(value, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise InputError("invalid_coord", field)
+    v = float(value)
+    if not math.isfinite(v):
+        raise InputError("invalid_coord", field)
+    return v
+
+
+def geocode_point(lat: float, lng: float) -> tuple[Location, str]:
+    """Map click (WGS84) -> (Location, display address). Road address preferred, else jibun."""
+    lat_f, lng_f = _coord(lat, "lat"), _coord(lng, "lng")
+    if not (_SEOUL_LAT[0] <= lat_f <= _SEOUL_LAT[1] and _SEOUL_LNG[0] <= lng_f <= _SEOUL_LNG[1]):
+        raise GeocodeError("outside_seoul")
+    key = os.environ.get("KAKAO_REST_KEY")
+    if not key:
+        raise GeocodeError("no_key")
+    ckey = f"{lat_f:.5f},{lng_f:.5f}"
+    hit = _point_cache.get(ckey)
+    if hit is not None:
+        return hit
+
+    deadline = time.monotonic() + TOTAL_BUDGET
+    x, y = f"{lng_f:.6f}", f"{lat_f:.6f}"
+    data = _get("geo/coord2address.json", {"x": x, "y": y, "input_coord": "WGS84"}, key, deadline)
+    docs = data.get("documents") or []
+    if not docs or not isinstance(docs[0], dict):
+        raise GeocodeError("not_found")
+    doc = docs[0]
+    loc, _ = parse_document(doc)
+    loc = dataclasses.replace(loc, lat=lat_f, lng=lng_f)
+    try:
+        code, name = _region_h(x, y, key, deadline)
+        loc = dataclasses.replace(loc, dong_code=code, dong_name=loc.dong_name or name)
+    except GeocodeError:
+        pass  # sales panel falls back to "unmapped"
+    road = doc.get("road_address") or {}
+    addr = doc.get("address") or {}
+    display = str(road.get("address_name") or addr.get("address_name") or "").strip()
+    if not display:
+        raise GeocodeError("not_found")
+    if len(_point_cache) >= _CACHE_MAX:
+        _point_cache.pop(next(iter(_point_cache)))
+    _point_cache[ckey] = (loc, display)
+    return loc, display
 
 
 def geocode(address: str) -> Location:
@@ -130,7 +200,7 @@ def geocode(address: str) -> Location:
     if coord is not None:
         try:
             code, name = _region_h(coord[0], coord[1], key, deadline)
-            loc = Location(loc.road_key, loc.jibun_key, loc.gu, code, loc.dong_name or name)
+            loc = dataclasses.replace(loc, dong_code=code, dong_name=loc.dong_name or name)
         except GeocodeError:
             pass  # sales panel falls back to "unmapped"; history still works
     if len(_cache) >= _CACHE_MAX:

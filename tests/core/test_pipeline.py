@@ -129,7 +129,7 @@ def test_core_artifact_failure_raises(art_env, tmp_path, monkeypatch, victim):
 
 
 def test_env_vars_whitelist():
-    allowed = {"KAKAO_REST_KEY", "GROQ_API_KEY", "SITE_DATA_DIR"}
+    allowed = {"KAKAO_REST_KEY", "GROQ_API_KEY", "KAKAO_JS_KEY", "SITE_DATA_DIR"}
     src = "\n".join(p.read_text(encoding="utf-8") for p in Path(artifacts.__file__).parent.glob("*.py"))
     names = set(re.findall(r"environ(?:\.get)?[\[\(]\s*[\"']([A-Za-z_]+)[\"']", src))
     names |= set(re.findall(r"getenv\(\s*[\"']([A-Za-z_]+)[\"']", src))

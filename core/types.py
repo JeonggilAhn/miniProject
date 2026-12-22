@@ -48,6 +48,8 @@ class Location:
     gu: str
     dong_code: str | None
     dong_name: str | None
+    lat: float | None = None
+    lng: float | None = None
 
 
 @dataclass(frozen=True)
