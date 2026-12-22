@@ -5,7 +5,7 @@ import pandas as pd
 
 _ROAD = re.compile(r"서울특별시\s+(\S+구)\s+(.+)")
 _NUM = re.compile(r"^(\d+)(?:-(\d+))?,?$")
-_JIBUN = re.compile(r"서울특별시\s+\S+구\s+(\S+)\s+(?:산\s*)?(\d+)(?:-(\d+))?(?:\s|$)")
+_JIBUN = re.compile(r"서울특별시\s+(\S+구)\s+(\S+)\s+(?:산\s*)?(\d+)(?:-(\d+))?(?:\s|$)")
 # 층 표기: [접두] 숫자(구분자 숫자)* 층. 구분자 , . 은 목록, ~ - 는 범위.
 _FLOOR = re.compile(r"(?<!\d)(제지하|지하|지상|제지|지|B|b|제)?\s?(\d{1,2}(?:[,.~\-](?:지상|지하)?\d{1,2})*)\s?층")
 _MAX_FLOOR = 50
@@ -57,13 +57,13 @@ def road_key(road_addr):
 
 
 def jibun_key(jibun_addr):
-    """`"{법정동}|{본번}-{부번}"`. 파싱 실패 시 None."""
+    """`"{자치구}|{법정동}|{본번}-{부번}"`. 파싱 실패 시 None."""
     if not isinstance(jibun_addr, str):
         return None
     m = _JIBUN.match(jibun_addr.strip() + " ")
     if not m:
         return None
-    return f"{m.group(1)}|{int(m.group(2))}-{int(m.group(3) or 0)}"
+    return f"{m.group(1)}|{m.group(2)}|{int(m.group(3))}-{int(m.group(4) or 0)}"
 
 
 def add_keys(d: pd.DataFrame) -> pd.DataFrame:

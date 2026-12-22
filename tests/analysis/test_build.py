@@ -84,7 +84,7 @@ def test_spots_has_no_name_or_raw_address_columns():
     sp = make_spots(add_keys(_frame(3)))
     assert list(sp.columns) == ["road_key", "jibun_key", "floors", "area", "industry", "open_date", "close_date", "is_open"]
     assert not any("사업장" in c or "주소" in c for c in sp.columns)
-    assert sp.loc[0, "road_key"] == "강남구|테헤란로|1-0" and sp.loc[0, "jibun_key"] == "역삼동|1-1"
+    assert sp.loc[0, "road_key"] == "강남구|테헤란로|1-0" and sp.loc[0, "jibun_key"] == "강남구|역삼동|1-1"
     assert sp.loc[0, "floors"] == [2] and not sp.loc[0, "is_open"]
 
 
@@ -92,7 +92,7 @@ def test_key_parsing():
     assert road_key("서울특별시 노원구 상계로 12, 1층 (상계동)") == "노원구|상계로|12-0"
     assert road_key("서울특별시 구로구 고척로40길 13-3, 1층 101호 (고척동)") == "구로구|고척로40길|13-3"
     assert road_key(np.nan) is None
-    assert jibun_key("서울특별시 종로구 종로2가 8-4 ") == "종로2가|8-4"
+    assert jibun_key("서울특별시 종로구 종로2가 8-4 ") == "종로구|종로2가|8-4"
     assert parse_floors("서울특별시 종로구 삼일대로15길 16 (관철동,1,2층)") == [1, 2]
     assert parse_floors("서울특별시 종로구 종로 51, 지하2층 B211-1호") == [-2]
     assert parse_floors("서울특별시 중구 x로 3, B1층") == [-1] and parse_floors("서울특별시 중구 x로 3") == []
