@@ -81,10 +81,10 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
   ```json
   {"sha256": "...", "sklearn_version": "1.9.0", "train_period": ["2021-04-01", "2023-12-31"],
    "feature_names_out": ["c__industry_한식", "...", "n__log_area", "n__floor", "n__franchise"],
-   "feature_groups": {"industry": [0, 6], "gu": [7, 31], "area": [32], "floor": [33], "franchise": [34]},
+   "feature_groups": {"industry": [0, 1, 2, 3, 4, 5, 6], "gu": [7, 8, "...", 31], "area": [32], "floor": [33], "franchise": [34]},
    "coef": [...], "intercept": -1.07, "train_mean_z": [...]}
   ```
-  - `feature_groups`: 원래 특성마다 변환 후 열 인덱스 목록. 위 값은 예시입니다.
+  - `feature_groups`: 원래 특성마다 변환 후 열 인덱스를 **하나씩 모두 나열한 목록**(범위 표기 아님). 위 값은 예시입니다.
   - `train_mean_z`: 학습 구간의 변환 후 평균 벡터(요인 기여의 기준점).
 - `grade_cuts.json`: `{"low_max": 0.21, "mid_max": 0.29}`. 학습 구간 예측값의 33·67 분위. `p < low_max` → low, `p < mid_max` → mid, 나머지 high.
 
@@ -121,7 +121,7 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 
 ## 3. `core/` 공개 함수
 
-모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
+모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 공개 함수 5개(`validate_input`, `geocode`, `run`, `apply_tier`, `render_report`)와 예외 3개(`InputError`, `GeocodeError`, `ArtifactError`)는 `core/__init__.py`에서 re-export하며, `app/`·`mcp_server/`는 `from core import ...`로만 씁니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
 
 ### 3.1 입력 검증 (5.6) — 폼·MCP·Groq 공통 경계 함수 하나
 ```python
@@ -136,7 +136,7 @@ class SiteQuery:
     franchise: bool
     tier: Tier = "guest"
 ```
-`InputError.code`: `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`.
+`InputError.code`: `"bad_input"`(dict가 아님), `"address_empty"`, `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`.
 
 ### 3.2 주소 (5.2 A-1)
 ```python
@@ -164,7 +164,9 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report: ...
   - 화면은 토글 값을, MCP는 `tier="member"`를 넘깁니다.
   - `apply_tier` 이전의 전체 `SiteResult`는 `st.session_state`에 두지 않습니다.
 - `run`은 부분 실패가 나도 예외를 던지지 않습니다. 실패한 칸은 None으로 두고 `errors`에 코드를 넣습니다.
-- `spots`·`cohort_table` 로드 실패만 예외입니다(`ArtifactError`). 앱은 이때 시작하지 않습니다.
+- `spots`·`cohort_table`·`baseline.json` 로드 실패만 예외입니다(`ArtifactError`). 앱은 이때 시작하지 않습니다.
+- `sales`는 항상 `Sales` 객체입니다(실패는 `status="error"`).
+- `errors` 코드: `model_load_failed`, `risk_failed`, `cohort_missing`, `cohort_failed`, `history_failed`, `sales_load_failed`, `sales_unmapped`.
 
 ### 3.4 `SiteResult`
 ```python
@@ -264,6 +266,8 @@ class Report:
     sections: tuple[Section, ...]
     downloadable: bool    # member만 True
 ```
+`Section.lines`에는 문장만 넣습니다. 호실 이력 목록(`history.entries`), 요인 목록(`risk.factors`), 생존 곡선·폐업 시기 값, 등급 배지는 넣지 않고 화면이 `apply_tier` 이후의 `SiteResult`에서 직접 그립니다. 그래서 `history` 섹션은 요약 한 줄, `risk` 섹션은 등급 문장과 엇갈림 문장만 씁니다. MCP는 같은 `Report` 문장에 목록을 덧붙여 반환합니다(5절). 서울시 상권분석서비스 링크는 `https://golmok.seoul.go.kr`입니다.
+
 `demo_mode=True`면 주소를 "자치구 + 도로명, 층"까지만 쓰고 행정동명을 가립니다(매출 패널은 "○○구의 이 행정동").
 
 ---
@@ -289,6 +293,8 @@ class Report:
 
 ### 4.3 호실 판정·확인 질문 (3.2)
 - 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 규칙 번호 순서로 붙입니다.
+- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이면 `building`. 규칙 1~3은 `spot`에서만, 규칙 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
+- 규칙 3 문구는 조사 문제를 피해 "직전 업소도 같은 업종({업종})이었습니다. 남은 설비와 권리금 조건을 확인하세요."로 씁니다.
 - 규칙 2의 "이 호실 평균"은 `spots`에서 2015~2024년 개업 후 폐업한 업소만 써서 30.44일 단위로 계산합니다.
 
 ---
