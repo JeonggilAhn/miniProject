@@ -13,10 +13,10 @@ NUM = ["log_area", "floor", "franchise"]
 TRAIN_START, TEST_START = "2021-04-01", "2024-01-01"
 
 
-def make_pipeline_model():
+def make_pipeline_model(cat=CAT):
     ct = ColumnTransformer([
         ("c", make_pipeline(SimpleImputer(strategy="constant", fill_value="없음"),
-                            OneHotEncoder(handle_unknown="ignore", sparse_output=False)), CAT),
+                            OneHotEncoder(handle_unknown="ignore", sparse_output=False)), cat),
         ("n", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), NUM)])
     return make_pipeline(ct, LogisticRegression(max_iter=3000))
 
@@ -27,9 +27,9 @@ def split(d: pd.DataFrame, cutoff: pd.Timestamp):
     return d[d["open"] < TEST_START], d[d["open"] >= TEST_START]
 
 
-def fit_evaluate(tr, te, n_boot: int = 500, seed: int = 0) -> dict:
-    X = CAT + NUM
-    m = make_pipeline_model().fit(tr[X], tr["y"])
+def fit_evaluate(tr, te, n_boot: int = 500, seed: int = 0, cat=CAT) -> dict:
+    X = list(cat) + NUM
+    m = make_pipeline_model(cat).fit(tr[X], tr["y"])
     pt, pr = m.predict_proba(te[X])[:, 1], m.predict_proba(tr[X])[:, 1]
     cuts = np.quantile(pr, [1 / 3, 2 / 3])  # 학습 구간 예측값 3분위
     grade = np.digitize(pt, cuts)
