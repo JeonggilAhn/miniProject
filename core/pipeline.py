@@ -31,6 +31,11 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
             errors.append("cohort_missing")
         else:
             cohort = cohort_mod.build_cohort(row, art.baseline["overall_rate_2y"])
+            try:
+                cohort = replace(cohort, by_area=cohort_mod.build_by_area(
+                    art.cohort_table, query.industry, query.area, query.floor))
+            except Exception as exc:
+                log.warning("by_area failed: %s", type(exc).__name__)
     except Exception as exc:
         log.warning("cohort failed: %s", type(exc).__name__)
         errors.append("cohort_failed")
@@ -66,7 +71,7 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
         return replace(result, tier="member")
     if tier != "guest":
         raise ValueError("bad_tier")
-    cohort = replace(result.cohort, survival=None, timing=None) if result.cohort else None
+    cohort = replace(result.cohort, survival=None, timing=None, by_area=None) if result.cohort else None
     risk = replace(result.risk, factors=None) if result.risk else None
     hist = replace(result.history, entries=None) if result.history else None
     questions = result.questions[:1] if result.questions is not None else None
@@ -104,6 +109,55 @@ def _history_line(h: SpotHistory, industry: str) -> str:
         return (f"같은 건물 이력: 폐업 기록 {h.n_closed}곳 (건물 단위, 층·호실 확정 아님, "
                 f"{base}).")
     return "기록된 음식점·카페 이력이 없습니다."
+
+
+OPERATOR_NOTE = ("운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 "
+                 "어려워서 넘긴 경우를 구분하지 못합니다.")
+OPERATOR_NONE = "운영자 교체 정보 없음(영업 중 인허가만 반영)"
+_TENURE_KO = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
+
+
+OPERATOR_UNLINKED = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
+
+
+def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
+    if h.level != "floor" or not h.floor_areas:
+        return ()
+    tol = history_mod.AREA_TOL
+    if any(area * (1 - tol) <= a <= area * (1 + tol) for a in h.floor_areas):
+        return ()
+    areas = ", ".join(f"{a:.1f}㎡" for a in h.floor_areas)
+    return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
+
+
+def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
+    """Spot/floor scope. Counts and tenure bin only, never dates/names/permit numbers."""
+    if h.level not in ("spot", "floor"):
+        return ()
+    floor = h.level == "floor"
+    if floor and h.operator_scope != "floor":
+        return ()
+    n = h.n_operator_changes
+    if h.operator_info == "unlinked":
+        return (OPERATOR_UNLINKED,)
+    if h.operator_info != "matched" or n is None:
+        return (OPERATOR_NONE,)
+    sure = h.n_operator_changes_sure
+    sure_txt = f"(확실 {sure}번)" if sure else ""
+    if floor:
+        if n == 0:
+            line = "같은 층 영업 중 업소는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+        else:
+            line = f"같은 층 영업 중 업소는 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+    elif n == 0:
+        line = "지금 인허가로 운영자가 바뀐 기록은 없습니다."
+    elif h.n_closed:
+        line = f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았고, 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+    else:
+        line = f"지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+    if n >= 3 and h.operator_tenure_bin in _TENURE_KO:
+        line += f" 지난 운영자의 운영 기간은 대체로 {_TENURE_KO[h.operator_tenure_bin]}입니다."
+    return (line, OPERATOR_NOTE) if n else (line,)
 
 
 def _sales_lines(s, q: SiteQuery, loc: Location, demo: bool) -> tuple[str, ...]:
@@ -150,6 +204,8 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         hl = [_history_line(h, q.industry)]
         if h.has_open_business:
             hl[0] += " 현재 영업 중인 업소가 있습니다."
+        hl.extend(_operator_lines(h))
+        hl.extend(_floor_area_lines(h, q.area))
     else:
         hl = ["호실 이력을 불러오지 못했습니다."]
     secs.append(Section("history", "호실 이력 요약", tuple(hl)))

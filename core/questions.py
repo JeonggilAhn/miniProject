@@ -9,9 +9,15 @@ MAX_QUESTIONS = 4
 def build_questions(h: SpotHistory, industry: Industry) -> tuple[Question, ...]:
     out: list[Question] = []
     spot = h.level == "spot"
-    if spot and h.n_closed >= 2:
-        out.append(Question(1, f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았습니다. "
-                               "닫은 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요."))
+    n_op = h.n_operator_changes or 0
+    if spot and h.n_closed + n_op >= 2:
+        parts = []
+        if h.n_closed:
+            parts.append(f"업소 {h.n_closed}곳이 문을 닫았")
+        if n_op:
+            parts.append(f"지금 인허가로 운영자가 {n_op}번 바뀌었")
+        out.append(Question(1, f"이 호실에서 {'고, '.join(parts)}습니다. "
+                               "바뀐 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요."))
     if spot and h.n_closed >= 1 and h.mean_months is not None and h.mean_months < h.baseline_months:
         out.append(Question(2, f"이 호실에서 닫은 업소의 평균 영업 기간({h.mean_months:.1f}개월)이 "
                                f"서울에서 닫은 같은 업종 업소 평균({h.baseline_months:.1f}개월)보다 짧습니다. "

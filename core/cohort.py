@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .types import Cohort
+from .types import AREA_BINS, AreaRate, Cohort
 
 SMALL_N = 30
 TIMING_MIN_AT_RISK = 100
@@ -41,3 +41,17 @@ def build_cohort(row, overall_rate_2y: float) -> Cohort:
         small_sample=n < SMALL_N,
         survival={12: float(row["km_12"]), 24: float(row["km_24"]), 36: float(row["km_36"])},
         timing=timing)
+
+
+def build_by_area(table: pd.DataFrame, industry: str, area: float, floor: int) -> tuple[AreaRate, ...]:
+    """Past observed 2y closure rate per area bin (same industry, same above/below ground). Always 5 items."""
+    under = floor < 0
+    sub = table[(table["industry"] == industry) & (table["underground"] == under)]
+    mine = area_bin(area)
+    out = []
+    for b in AREA_BINS:
+        r = sub[sub["area_bin"] == b]
+        n = 0 if r.empty else int(r.iloc[0]["n"])
+        rate = float(r.iloc[0]["rate_2y"]) if n >= SMALL_N else None
+        out.append(AreaRate(b, n, rate, b == mine))
+    return tuple(out)

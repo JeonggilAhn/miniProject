@@ -10,12 +10,61 @@ from .types import HistoryEntry, SpotHistory
 MONTH_DAYS = 30.44
 AREA_TOL = 0.15
 MEAN_FROM, MEAN_TO = 2015, 2024
+# 연결 정밀도(30건 대조) 90% 미만이면 False로 바꿔 교체 수 표시를 끈다 (기획서 3.2 판정 5).
+SHOW_OPERATOR_CHANGES = True
+TENURE_BINS = ("lt1y", "1to3y", "ge3y")
+TENURE_MIN_CHANGES = 3
 
 
 def _to_date(v) -> date | None:
     if v is None or (not isinstance(v, date) and pd.isna(v)):
         return None
     return pd.Timestamp(v).date()
+
+
+def _op_int(v) -> int | None:
+    """pandas Int64 NA / float NaN / None -> None, otherwise int."""
+    if v is None or pd.isna(v):
+        return None
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _op_str(v) -> str | None:
+    if v is None or (not isinstance(v, str) and pd.isna(v)):
+        return None
+    return str(v)
+
+
+def _operator_fields(level: str, group: list[dict]) -> dict:
+    """Fill operator fields for spot/floor judgement with exactly one open license in scope."""
+    if level not in ("spot", "floor"):
+        return {}
+    opens = [r for r in group if r["is_open"]]
+    if not opens:
+        return {}
+    if not SHOW_OPERATOR_CHANGES:
+        return {"operator_info": "hidden", "operator_scope": level}
+    if len(opens) != 1:  # several open licenses: no rule in interfaces -> not filled
+        return {}
+    r = opens[0]
+    if r["op_info"] == "ambiguous":
+        return {"operator_info": "ambiguous", "operator_scope": level}
+    if r["op_info"] == "none":  # open license without any MFDS change record link
+        return {"operator_info": "unlinked", "operator_scope": level}
+    if r["op_info"] != "matched" or r["op_changes"] is None:
+        return {}
+    n = r["op_changes"]
+    sure = r["op_sure"]
+    if sure is not None:
+        sure = min(sure, n)
+    tenure = r["op_bin"] if n >= TENURE_MIN_CHANGES and r["op_bin"] in TENURE_BINS else None
+    return {"operator_info": "matched", "n_operator_changes": n,
+            "n_operator_changes_sure": sure, "operator_tenure_bin": tenure,
+            "operator_scope": level}
 
 
 def _rec(row) -> dict:
@@ -28,6 +77,10 @@ def _rec(row) -> dict:
         "open": _to_date(row["open_date"]),
         "close": _to_date(row["close_date"]),
         "is_open": bool(row["is_open"]),
+        "op_info": _op_str(row.get("op_info")),
+        "op_changes": _op_int(row.get("op_changes")),
+        "op_sure": _op_int(row.get("op_changes_sure")),
+        "op_bin": _op_str(row.get("op_tenure_bin")),
     }
 
 
@@ -51,6 +104,11 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
     closed = sorted((r for r in group if not r["is_open"] and r["close"] and r["open"]),
                     key=lambda r: (r["open"], r["close"]))
     has_open = any(r["is_open"] for r in group)
+    opens = [r for r in group if r["is_open"]]
+    open_industry = opens[0]["industry"] if level in ("spot", "floor") and len(opens) == 1 else None
+    floor_areas = None
+    if level == "floor":
+        floor_areas = tuple(sorted({round(r["area"], 1) for r in group if r["area"] is not None})[:5])
     pool = [_months(r) for r in closed if MEAN_FROM <= r["open"].year <= MEAN_TO]
     entries = tuple(
         HistoryEntry(_label(i), r["industry"], f"{r['open']:%Y-%m}", f"{r['close']:%Y-%m}",
@@ -61,7 +119,8 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
         mean_months=round(sum(pool) / len(pool), 1) if pool else None,
         baseline_months=baseline,
         since_year=min(r["open"].year for r in closed) if closed else None,
-        has_open_business=has_open, entries=entries)
+        has_open_business=has_open, entries=entries, open_industry=open_industry,
+        floor_areas=floor_areas, **_operator_fields(level, group))
 
 
 def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: float,
@@ -80,12 +139,12 @@ def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: 
         lo, hi = area * (1 - AREA_TOL), area * (1 + AREA_TOL)
         matched = [r for r in cands if r["area"] is not None and lo <= r["area"] <= hi]
         unknown = [r for r in cands if r["area"] is None]
-        if matched or unknown:
-            # rule 2: only area-matched go to the unit; rule 3: overlap lowers to floor level
-            closed_m = [r for r in matched if not r["is_open"] and r["close"]]
-            if matched and not _overlap(closed_m):
-                return _summarize("spot", matched, baseline_months)
-            return _summarize("floor", cands, baseline_months)
+        # rule 2: only area-matched go to the unit; rule 3: overlap lowers to floor level.
+        # 12/22: same-floor candidates never fall to building, even if no area matches.
+        closed_m = [r for r in matched if not r["is_open"] and r["close"]]
+        if matched and not _overlap(closed_m):
+            return _summarize("spot", matched, baseline_months)
+        return _summarize("floor", cands, baseline_months)
     # building level: same building, any floor
     for col, key in (("road_key", road_key), ("jibun_key", jibun_key)):
         if not key:

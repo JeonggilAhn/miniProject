@@ -76,7 +76,9 @@ def test_report_member_vs_guest_and_demo(art_env):
     assert [s.key for s in m.sections] == ["cohort", "risk", "history", "questions", "sales", "links", "notice"]
     assert "sales" not in [s.key for s in g.sections]
     hist = next(s for s in m.sections if s.key == "history")
-    assert len(hist.lines) == 1 and "3번 바뀜" in hist.lines[0]
+    assert "3번 바뀜" in hist.lines[0]
+    assert any("운영자가 4번(확실 3번) 바뀌었습니다" in l for l in hist.lines[1:])
+    assert any("구분하지 못합니다" in l for l in hist.lines[1:])
     assert "https://golmok.seoul.go.kr" in text_of(m) and "상계1동" in text_of(m)
     demo = text_of(render_report(apply_tier(full, "member"), True))
     assert "상계1동" not in demo and "노원구의 이 행정동" in demo
@@ -136,3 +138,32 @@ def test_env_vars_whitelist():
     assert names and names <= allowed
     assert "dotenv" not in src
     assert not re.search(r"dict\(os\.environ|environ\.(items|copy|update)", src)
+
+
+def test_by_area_run_and_guest(art_env):
+    r = run(Q, LOC)
+    ba = r.cohort.by_area
+    assert [a.area_bin for a in ba] == ["<20", "20~33", "33~50", "50~100", "100+"]
+    assert sum(a.is_mine for a in ba) == 1 and ba[1].is_mine
+    assert all((a.rate_2y is None) == (a.n < 30) for a in ba)
+    assert apply_tier(r, "guest").cohort.by_area is None
+    assert apply_tier(r, "member").cohort.by_area == ba
+
+
+def test_by_area_small_empty_underground():
+    import pandas as pd
+    from core.cohort import build_by_area
+    t = pd.DataFrame([
+        {"industry": "한식", "area_bin": "<20", "underground": False, "n": 10, "rate_2y": 0.5},
+        {"industry": "한식", "area_bin": "20~33", "underground": False, "n": 100, "rate_2y": 0.3},
+        {"industry": "한식", "area_bin": "20~33", "underground": True, "n": 40, "rate_2y": 0.9}])
+    a = build_by_area(t, "한식", 25.0, 1)
+    assert [(x.n, x.rate_2y) for x in a] == [(10, None), (100, 0.3), (0, None), (0, None), (0, None)]
+    assert a[1].is_mine
+    u = build_by_area(t, "한식", 25.0, -1)
+    assert u[1].rate_2y == 0.9 and u[0].n == 0
+
+
+def test_report_has_no_label(art_env):
+    t = text_of(render_report(run(Q, LOC)))
+    assert "업소 A" not in t and "업소 B" not in t
