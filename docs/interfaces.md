@@ -153,7 +153,22 @@ class Location:
     gu: str              # 자치구명, 예: "노원구"
     dong_code: str | None   # 현행 행정동 코드 8자리
     dong_name: str | None
+    lat: float | None = None   # 12/22 추가: 지도 표시용 WGS84 좌표(카카오 응답 y). 화면 표시에만 쓰고 저장·로그·MCP 응답에 넣지 않음
+    lng: float | None = None   # 카카오 응답 x
 ```
+```python
+def map_js_key() -> str | None: ...   # 12/22 추가. 카카오맵 JavaScript 키(KAKAO_JS_KEY). 브라우저에 노출되는 공개 키이며 카카오 콘솔 Web 플랫폼에 등록한 도메인(localhost:8501, 127.0.0.1:8501)에서만 동작
+```
+- 지도는 카카오맵 JS SDK(12/22 결정, OSM·folium 대체). `app/kakao_map/index.html` 정적 커스텀 컴포넌트(빌드 없음, `components.declare_component(path=...)`)로 그리고, 클릭 좌표를 Python으로 돌려준다. 서울 범위 밖으로 이동·축소 제한. 검색한 주소는 `Location.lat/lng`로 지도 중심·마커를 옮긴다. `load_runtime_keys()` 대상에 `KAKAO_JS_KEY` 추가.
+```python
+def geocode_point(lat: float, lng: float) -> tuple[Location, str]: ...   # 12/22 추가, 지도 클릭 입력
+```
+- 반환의 `str`은 화면 주소 칸에 채울 표시용 주소다. 도로명주소(`road_address.address_name`)를 우선하고 없으면 지번(`address.address_name`). 캐시 키 `"{lat:.5f},{lng:.5f}"`, `geocode`와 별도 dict, 상한 같음.
+- `lat`·`lng`가 숫자가 아니거나(문자열·None·bool) 유한하지 않으면 `InputError("invalid_coord", "lat"|"lng")`. 입력 검증은 키 확인보다 먼저 한다.
+- 지도에서 고른 좌표(WGS84)를 카카오 `geo/coord2address.json`(x=lng, y=lat)으로 도로명·지번 주소로 바꿔 `geocode`와 같은 `Location`을 돌려준다. 행정동은 `coord2regioncode`(region_type=H) 결과를 쓴다. 같은 `parse_document` 규칙(도로명 키·지번 키·자치구)을 재사용한다.
+- 입력 검증: `lat`·`lng`는 유한한 float, 서울 범위(위도 37.41~37.72, 경도 126.76~127.19) 밖이면 `GeocodeError("outside_seoul")`. 주소가 없으면 `not_found`. 오류 코드·시간 예산·캐시(좌표 소수 5자리 키)·로그 규칙은 `geocode`와 같다. `core/__init__.py`에서 re-export.
+- 화면은 지도 클릭 → `geocode_point` → 찾은 도로명주소를 주소 칸에 채워 사용자가 확인 → 기존 `validate_input` → `geocode` 흐름을 그대로 탄다(입력 경로 하나 유지). 지도 타일은 OSM(folium 기본, 출처 표시 유지)이며, 지도를 움직이면 보는 위치가 타일 서버로 간다는 안내를 지도 위에 둔다.
+
 - `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"auth"`(401·403), `"no_key"`(키 없음), `"error"`. 12/22: 런타임 키는 `load_runtime_keys()`(core, 키 파일에서 `KAKAO_REST_KEY`·`GROQ_API_KEY`만, 기존 환경값 우선)로 앱 시작 시 읽음.
 - 카카오 원응답은 `Location` 밖으로 내보내지 않습니다.
 - 메모리 캐시만 쓰고 디스크에는 쓰지 않습니다(데모 캐시는 별도, 5.2).
@@ -234,6 +249,8 @@ class SpotHistory:
     n_operator_changes_sure: int | None = None  # 그중 같은 날 상호도 바뀐 "확실" 교체
     operator_tenure_bin: str | None = None   # n_operator_changes >= 3일 때만 "lt1y" | "1to3y" | "ge3y", 그 외 None
     # 교체 날짜·시작 연도·현재 운영자 시작 시점은 어떤 필드에도 넣지 않는다.
+    # n_operator_changes가 있으면 render_report 이력 문장 뒤에 고정 문구를 붙인다:
+    # "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다."
 
 @dataclass(frozen=True)
 class Question:
