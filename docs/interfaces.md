@@ -45,16 +45,20 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
-| `road_key` | str | `"{시군구}|{도로명}|{본번}-{부번}"` (부번 없으면 0). 예: `"노원구|상계로|12-0"` |
-| `jibun_key` | str | `"{법정동}|{본번}-{부번}"` (대체 경로) |
+| `road_key` | str \| null | `"{시군구}|{도로명}|{본번}-{부번}"` (부번 없으면 0). 예: `"노원구|상계로|12-0"` |
+| `jibun_key` | str \| null | `"{자치구}|{법정동}|{본번}-{부번}"` (대체 경로, 12/22 자치구 추가: 다른 구의 같은 동명 섞임 방지) |
 | `floors` | list[int] | 표기된 층 목록(다층이면 여러 개). 층 정보 없으면 빈 목록 |
 | `area` | float \| null | 소재지면적(㎡) |
 | `industry` | Industry | |
 | `open_date` | date | 인허가일자 |
 | `close_date` | date \| null | 폐업일자. 영업 중이면 null |
 | `is_open` | bool | 현재 영업 중 |
+| `op_info` | str | 12/22 추가. `"matched"` \| `"none"` \| `"ambiguous"`. 폐업 업소와 연결 안 된 영업 중 업소는 `"none"` |
+| `op_changes` | int \| null | 영업 중 인허가 안의 운영자 교체 수 (기획서 3.2 판정 5) |
+| `op_changes_sure` | int \| null | 그중 같은 날 상호도 바뀐 "확실" 교체 수 |
+| `op_tenure_bin` | str \| null | `op_changes >= 3`일 때만 `"lt1y"` \| `"1to3y"` \| `"ge3y"` |
 
-상호·원주소 문자열 컬럼은 없습니다.
+상호·원주소 문자열 컬럼은 없습니다. 식약처 인허가번호·변경일·상호는 `data/raw/mfds_changes/`에만 두고 이 파일에 넣지 않습니다. `op_*` 컬럼이 없는 구버전 파일이면 core는 `op_info="none"`으로 읽습니다.
 
 ### 2.2 `cohort_table.parquet` — 같은 조건 70칸 (3.3, 3.5)
 1행 = 업종 × 면적 구간 × 지상/지하 한 칸(2015-01-01~2024-12-16 개업).
@@ -150,7 +154,7 @@ class Location:
     dong_code: str | None   # 현행 행정동 코드 8자리
     dong_name: str | None
 ```
-- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"error"`.
+- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"auth"`(401·403), `"no_key"`(키 없음), `"error"`. 12/22: 런타임 키는 `load_runtime_keys()`(core, 키 파일에서 `KAKAO_REST_KEY`·`GROQ_API_KEY`만, 기존 환경값 우선)로 앱 시작 시 읽음.
 - 카카오 원응답은 `Location` 밖으로 내보내지 않습니다.
 - 메모리 캐시만 쓰고 디스크에는 쓰지 않습니다(데모 캐시는 별도, 5.2).
 
@@ -224,6 +228,12 @@ class SpotHistory:
     since_year: int | None
     has_open_business: bool          # "현재 영업 중인 업소가 있습니다"만 표시
     entries: tuple[HistoryEntry, ...] | None
+    # 12/22 추가 (기획서 3.2 판정 5). 산출물이 없거나 연결 실패면 기본값으로 둔다(12/23 마일스톤은 기본값으로 동작).
+    operator_info: str = "none"              # "matched" | "none" | "ambiguous" | "hidden"(정밀도 90% 미만)
+    n_operator_changes: int | None = None    # 지금 영업 중 인허가 안의 운영자 교체(변경민원·대표자 변경, 같은 날 1회)
+    n_operator_changes_sure: int | None = None  # 그중 같은 날 상호도 바뀐 "확실" 교체
+    operator_tenure_bin: str | None = None   # n_operator_changes >= 3일 때만 "lt1y" | "1to3y" | "ge3y", 그 외 None
+    # 교체 날짜·시작 연도·현재 운영자 시작 시점은 어떤 필드에도 넣지 않는다.
 
 @dataclass(frozen=True)
 class Question:
@@ -293,7 +303,7 @@ class Report:
 
 ### 4.3 호실 판정·확인 질문 (3.2)
 - 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 규칙 번호 순서로 붙입니다.
-- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이면 `building`. 규칙 1~3은 `spot`에서만, 규칙 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
+- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이면 `building`. 질문 1~3은 `spot`에서만, 질문 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
 - 규칙 3 문구는 조사 문제를 피해 "직전 업소도 같은 업종({업종})이었습니다. 남은 설비와 권리금 조건을 확인하세요."로 씁니다.
 - 규칙 2의 "이 호실 평균"은 `spots`에서 2015~2024년 개업 후 폐업한 업소만 써서 30.44일 단위로 계산합니다.
 
