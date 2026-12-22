@@ -92,7 +92,7 @@ def _display_address(q: SiteQuery, loc: Location, demo: bool) -> str:
 
 def _history_line(h: SpotHistory, industry: str) -> str:
     base = f"서울에서 닫은 {industry} 평균 {h.baseline_months:.1f}개월"
-    mean = f"평균 {h.mean_months:.1f}개월" if h.mean_months is not None else "평균 영업 기간 계산 불가"
+    mean = f"평균 {h.mean_months:.1f}개월" if h.mean_months is not None else "평균은 2015년 이후 개업한 폐업 업소가 없어 생략"
     if h.level == "spot":
         if h.n_closed == 0:
             return "이 호실에 폐업 기록은 없습니다."
