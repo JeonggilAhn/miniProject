@@ -97,6 +97,13 @@ def main():
         ("강남구|테헤란로|200-0", "강남구|역삼동|800-0", [-1], 82.0, "경양식", date(2016, 6, 1), date(2021, 6, 1), False),
         ("강남구|테헤란로|200-0", "강남구|역삼동|800-0", [3], 120.0, "한식", date(2022, 1, 1), None, True),
     ], columns=["road_key", "jibun_key", "floors", "area", "industry", "open_date", "close_date", "is_open"])
+    # op_* (12/22): open licences get operator-change fields; closed ones are "none".
+    spots["op_info"] = "none"
+    spots["op_changes"] = pd.array([None] * len(spots), dtype="Int64")
+    spots["op_changes_sure"] = pd.array([None] * len(spots), dtype="Int64")
+    spots["op_tenure_bin"] = None
+    spots.loc[3, ["op_info", "op_changes", "op_changes_sure", "op_tenure_bin"]] = ["matched", 4, 3, "1to3y"]
+    spots.loc[9, ["op_info", "op_changes", "op_changes_sure"]] = ["matched", 1, 0]
     spots.to_parquet(OUT / "spots.parquet", index=False)
 
     baseline = {"overall_rate_2y": 0.235, "closed_mean_months": {

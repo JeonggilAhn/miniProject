@@ -202,12 +202,20 @@ class SiteResult:
     tier: Tier                       # apply_tier가 채움. run 직후는 "member"
 
 @dataclass(frozen=True)
+class AreaRate:                      # 12/22 추가: 면적 구간별 과거 실측(반사실 등급 아님)
+    area_bin: AreaBin
+    n: int
+    rate_2y: float | None            # n < 30이면 None(화면은 "표본 부족")
+    is_mine: bool                    # 사용자 면적이 속한 구간
+
+@dataclass(frozen=True)
 class Cohort:
     industry: Industry; area_bin: AreaBin; underground: bool
     n: int; rate_2y: float; overall_rate_2y: float
     small_sample: bool               # n < 30
     survival: dict[int, float] | None   # {12: .., 24: .., 36: ..}
     timing: tuple[float, ...] | None    # at_risk_36 < 100이면 None
+    by_area: tuple[AreaRate, ...] | None = None   # 12/22 추가: 같은 업종·지상/지하의 면적 5구간(작은 순). guest tier는 None
 
 @dataclass(frozen=True)
 class Factor:
@@ -248,6 +256,11 @@ class SpotHistory:
     n_operator_changes: int | None = None    # 지금 영업 중 인허가 안의 운영자 교체(변경민원·대표자 변경, 같은 날 1회)
     n_operator_changes_sure: int | None = None  # 그중 같은 날 상호도 바뀐 "확실" 교체
     operator_tenure_bin: str | None = None   # n_operator_changes >= 3일 때만 "lt1y" | "1to3y" | "ge3y", 그 외 None
+    open_industry: str | None = None   # 12/22: spot 또는 floor 판정에서 그 호실/층의 영업 중 인허가가 1건일 때 그 업종만. 개업 시점·영업 기간은 넣지 않음(5.6)
+    operator_scope: str | None = None  # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | None
+    floor_areas: tuple[float, ...] | None = None   # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 중복 제거, 최대 5개). 면적 불일치 안내용
+    # operator_info 값: "matched" | "unlinked"(영업 중 인허가가 있으나 식약처 변경 기록과 연결 안 됨) | "ambiguous" | "hidden" | "none"(영업 중 없음 또는 건물 단위)
+    # 12/22 판정 변경: 같은 층 후보가 있으면 면적이 안 맞아도 building이 아니라 floor로 판정한다(같은 층 기록만 요약).
     # 교체 날짜·시작 연도·현재 운영자 시작 시점은 어떤 필드에도 넣지 않는다.
     # n_operator_changes가 있으면 render_report 이력 문장 뒤에 고정 문구를 붙인다:
     # "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다."
