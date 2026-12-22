@@ -7,3 +7,12 @@ gatherUsageStats = false
 
 [client]
 showErrorDetails = false
+
+[theme]
+# Aqua Splash 근사 #85CED1 은 면·차트에, 글자·버튼·링크는 같은 계열 진한 톤(흰 배경 대비 약 5.8:1)
+base = "light"
+primaryColor = "#1F6F75"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#E3F3F4"
+textColor = "#1B2A2C"
+linkColor = "#1F6F75"

@@ -47,6 +47,13 @@ class Location:
     gu: str
     dong_code: Optional[str]
     dong_name: Optional[str]
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
+def map_js_key():
+    """가짜 백엔드는 지도 키가 없다 (안내 문구 경로)."""
+    return None
 
 
 @dataclass(frozen=True)
@@ -101,6 +108,10 @@ class SpotHistory:
     since_year: Optional[int]
     has_open_business: bool
     entries: Optional[tuple]
+    operator_info: str = "none"
+    n_operator_changes: Optional[int] = None
+    n_operator_changes_sure: Optional[int] = None
+    operator_tenure_bin: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -169,7 +180,22 @@ def geocode(address: str) -> Location:
         raise GeocodeError("not_found")
     if "서울밖" in address:
         raise GeocodeError("outside_seoul")
-    return Location("노원구|가상로|1-0", "가상동|1-0", "노원구", "11350000", "가상1동")
+    return Location("노원구|가상로|1-0", "가상동|1-0", "노원구", "11350000", "가상1동", 37.6542, 127.0568)
+
+
+def geocode_point(lat, lng):
+    """가짜 지도 클릭. 서울 범위 밖이면 outside_seoul, 숫자가 아니면 invalid_coord."""
+    import math
+    try:
+        lat, lng = float(lat), float(lng)
+    except (TypeError, ValueError):
+        raise InputError("invalid_coord", "lat")
+    if not (math.isfinite(lat) and math.isfinite(lng)):
+        raise InputError("invalid_coord", "lat")
+    if not (37.41 <= lat <= 37.72 and 126.76 <= lng <= 127.19):
+        raise GeocodeError("outside_seoul")
+    loc = Location("노원구|가상로|1-0", "가상동|1-0", "노원구", "11350000", "가상1동", lat, lng)
+    return loc, "서울특별시 노원구 가상로 1"
 
 
 def _area_bin(a: float) -> str:
@@ -211,6 +237,9 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
                 HistoryEntry("업소 C", query.industry, "2019-02", "2019-11", 9.4),
             ),
         )
+    if "교체" in addr and history.level != "none":
+        history = replace(history, operator_info="matched", n_operator_changes=4,
+                          n_operator_changes_sure=2, operator_tenure_bin="1to3y")
     questions = (
         Question(1, "이 호실에서 업소 3곳이 문을 닫았습니다. 닫은 이유를 임대인·중개사에게 확인하세요."),
         Question(2, "직전 업소도 같은 업종이었습니다. 남은 설비와 권리금 조건을 확인하세요."),
