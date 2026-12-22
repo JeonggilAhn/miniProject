@@ -1,0 +1,43 @@
+"""Same-condition cell lookup (업종 x 면적 구간 x 지상/지하)."""
+from __future__ import annotations
+
+import pandas as pd
+
+from .types import Cohort
+
+SMALL_N = 30
+TIMING_MIN_AT_RISK = 100
+
+
+def area_bin(area: float) -> str:
+    """Lower bound inclusive: 33.0 -> '33~50'."""
+    if area < 20:
+        return "<20"
+    if area < 33:
+        return "20~33"
+    if area < 50:
+        return "33~50"
+    if area < 100:
+        return "50~100"
+    return "100+"
+
+
+def find_cell(table: pd.DataFrame, industry: str, area: float, floor: int):
+    """Return the table row (Series) or None."""
+    under = floor < 0
+    sub = table[(table["industry"] == industry) & (table["area_bin"] == area_bin(area))
+                & (table["underground"] == under)]
+    return None if sub.empty else sub.iloc[0]
+
+
+def build_cohort(row, overall_rate_2y: float) -> Cohort:
+    n = int(row["n"])
+    timing = None
+    if int(row["at_risk_36"]) >= TIMING_MIN_AT_RISK and row["timing"] is not None:
+        timing = tuple(float(x) for x in row["timing"])
+    return Cohort(
+        industry=row["industry"], area_bin=row["area_bin"], underground=bool(row["underground"]),
+        n=n, rate_2y=float(row["rate_2y"]), overall_rate_2y=float(overall_rate_2y),
+        small_sample=n < SMALL_N,
+        survival={12: float(row["km_12"]), 24: float(row["km_24"]), 36: float(row["km_36"])},
+        timing=timing)

@@ -1,0 +1,138 @@
+import re
+import shutil
+from dataclasses import fields, is_dataclass
+from pathlib import Path
+
+import pytest
+
+from core import apply_tier, render_report, run
+from core import artifacts
+from core.types import ArtifactError, Location, SiteQuery
+
+LOC = Location("노원구|상계로|12-0", "상계동|100-1", "노원구", "11350600", "상계1동")
+Q = SiteQuery("서울 노원구 상계로 12 비밀빌딩", 1, 30.0, "호프·치킨", False, "member")
+
+
+def flat(obj, out=None):
+    out = [] if out is None else out
+    if is_dataclass(obj):
+        for f in fields(obj):
+            flat(getattr(obj, f.name), out)
+    elif isinstance(obj, (tuple, list)):
+        for x in obj:
+            flat(x, out)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            flat(v, out)
+    else:
+        out.append(obj)
+    return out
+
+
+def text_of(report):
+    return "\n".join(l for s in report.sections for l in s.lines)
+
+
+def test_run_dummy(art_env):
+    r = run(Q, LOC)
+    assert r.errors == () and r.tier == "member"
+    assert r.history.level == "spot" and r.history.n_closed == 3 and r.history.has_open_business
+    assert [q.rule for q in r.questions] == [1, 2, 3, 4]
+    assert r.cohort.area_bin == "20~33" and not r.cohort.underground
+    assert r.risk.grade in ("low", "mid", "high") and len(r.risk.factors) == 3
+    assert r.sales.status == "ok" and r.sales.dong_name == "상계1동"
+
+
+def test_sales_statuses(art_env):
+    q = SiteQuery("x", 1, 30.0, "중국식", False, "member")
+    assert run(q, LOC).sales.status == "too_few"
+    assert run(Q, Location(LOC.road_key, LOC.jibun_key, "노원구", None, None)).sales.status == "unmapped"
+    assert run(Q, Location(LOC.road_key, LOC.jibun_key, "노원구", "99999999", None)).sales.status == "no_sales"
+
+
+def test_apply_tier_guest_hides_and_numbers_same(art_env):
+    full = run(Q, LOC)
+    g = apply_tier(full, "guest")
+    assert g.tier == "guest" and apply_tier(full, "member").tier == "member"
+    assert g.cohort.survival is None and g.cohort.timing is None
+    assert g.risk.factors is None and g.history.entries is None and g.sales is None
+    assert len(g.questions) == 1 and g.questions[0] == full.questions[0]
+    assert (g.cohort.n, g.cohort.rate_2y, g.cohort.overall_rate_2y) == \
+        (full.cohort.n, full.cohort.rate_2y, full.cohort.overall_rate_2y)
+    assert g.risk.grade == full.risk.grade and g.risk.divergence == full.risk.divergence
+    h, f = g.history, full.history
+    assert (h.level, h.n_closed, h.mean_months, h.baseline_months, h.since_year, h.has_open_business) == \
+        (f.level, f.n_closed, f.mean_months, f.baseline_months, f.since_year, f.has_open_business)
+    assert full.history.entries is not None  # input untouched (pure)
+    with pytest.raises(ValueError):
+        apply_tier(full, "root")
+
+
+def test_report_member_vs_guest_and_demo(art_env):
+    full = run(Q, LOC)
+    m = render_report(apply_tier(full, "member"))
+    g = render_report(apply_tier(full, "guest"))
+    assert m.downloadable and not g.downloadable
+    assert [s.key for s in m.sections] == ["cohort", "risk", "history", "questions", "sales", "links", "notice"]
+    assert "sales" not in [s.key for s in g.sections]
+    hist = next(s for s in m.sections if s.key == "history")
+    assert len(hist.lines) == 1 and "3번 바뀜" in hist.lines[0]
+    assert "https://golmok.seoul.go.kr" in text_of(m) and "상계1동" in text_of(m)
+    demo = text_of(render_report(apply_tier(full, "member"), True))
+    assert "상계1동" not in demo and "노원구의 이 행정동" in demo
+    assert "노원구 상계로, 1층" in demo
+
+
+def test_no_business_name_or_raw_address(art_env):
+    full = run(Q, LOC)
+    out = text_of(render_report(full)) + "\n".join(str(x) for x in flat(full)[3:])
+    assert "비밀빌딩" not in out
+    cols = set(artifacts.get_artifacts().spots.columns)
+    assert cols.isdisjoint({"name", "biz_name", "상호", "address", "사업장명"})
+
+
+def test_no_causal_phrases(art_env):
+    out = text_of(render_report(run(Q, LOC)))
+    for bad in ("계약하지 마세요", "줄어", "때문에 폐업"):
+        assert bad not in out
+
+
+def _broken_copy(src, tmp_path, monkeypatch, victim=None, remove=False):
+    d = tmp_path / "d"
+    shutil.copytree(src, d)
+    if victim and remove:
+        (d / victim).unlink()
+    elif victim:
+        (d / victim).write_bytes(b"tampered")
+    monkeypatch.setenv("SITE_DATA_DIR", str(d))
+    artifacts._cached.cache_clear()
+
+
+def test_model_failure_partial(art_env, tmp_path, monkeypatch):
+    _broken_copy(art_env, tmp_path, monkeypatch, "closure_model.joblib")
+    r = run(Q, LOC)
+    assert r.risk is None and "model_load_failed" in r.errors and r.cohort and r.history
+    assert "위험 등급을 불러오지 못했습니다" in "".join(render_report(r).sections[1].lines)
+
+
+def test_sales_failure_partial(art_env, tmp_path, monkeypatch):
+    _broken_copy(art_env, tmp_path, monkeypatch, "sales_dong.parquet", remove=True)
+    r = run(Q, LOC)
+    assert r.sales.status == "error" and r.risk is not None
+
+
+@pytest.mark.parametrize("victim", ["spots.parquet", "cohort_table.parquet"])
+def test_core_artifact_failure_raises(art_env, tmp_path, monkeypatch, victim):
+    _broken_copy(art_env, tmp_path, monkeypatch, victim)
+    with pytest.raises(ArtifactError):
+        run(Q, LOC)
+
+
+def test_env_vars_whitelist():
+    allowed = {"KAKAO_REST_KEY", "GROQ_API_KEY", "SITE_DATA_DIR"}
+    src = "\n".join(p.read_text(encoding="utf-8") for p in Path(artifacts.__file__).parent.glob("*.py"))
+    names = set(re.findall(r"environ(?:\.get)?[\[\(]\s*[\"']([A-Za-z_]+)[\"']", src))
+    names |= set(re.findall(r"getenv\(\s*[\"']([A-Za-z_]+)[\"']", src))
+    assert names and names <= allowed
+    assert "dotenv" not in src
+    assert not re.search(r"dict\(os\.environ|environ\.(items|copy|update)", src)
