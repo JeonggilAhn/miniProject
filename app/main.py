@@ -30,6 +30,7 @@ if raw is not None:
     with st.spinner("분석 중입니다."):
         # apply_tier 이후 결과만 보관한다 (이전 전체 결과는 두지 않음).
         st.session_state["outcome"] = backend_adapter.analyze(raw, tier="member")
+        screens.mark_analyzed()
     before = st.session_state.get("map_center")
     if st.session_state["outcome"].status == "ok":
         screens.remember_location(st.session_state["outcome"])  # 좌표만, 지도 중심·마커용
@@ -42,4 +43,5 @@ if outcome is not None:
         screens.render_result(outcome)
     else:
         screens.render_failure(outcome)
+screens.render_sources()
 

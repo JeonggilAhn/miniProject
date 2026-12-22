@@ -278,3 +278,35 @@ def test_no_folium_left():
         s = p.read_text(encoding="utf-8")
         assert "folium" not in s and "OpenStreetMap" not in s
         assert "unsafe_allow_html=" not in s
+
+
+# ---- 이전 결과 경고·카드 문구·출처 ----
+def test_stale_address_warning_and_clear():
+    at = _run("노원로 1")
+    assert not any("주소가 바뀌었습니다" in w.value for w in at.warning)
+    at.session_state["addr_input"] = "서울특별시 노원구 가상로 9"  # 지도 클릭이 칸을 채운 상황
+    at.run()
+    assert not at.exception
+    ws = [w.value for w in at.warning if "주소가 바뀌었습니다" in w.value]
+    assert ws and "이전 주소(노원로 1)" in ws[0] and "분석을 다시 눌러 주세요" in ws[0]
+    assert "표본 2,039곳" in _text(at)  # 이전 결과 카드는 그대로
+    at.sidebar.button[0].click().run()  # 다시 분석
+    assert not any("바뀌었습니다" in w.value for w in at.warning)
+    assert "last_addr" in at.session_state and isinstance(at.session_state["last_addr"], str)
+
+
+def test_stale_condition_warning():
+    at = _run("노원로 1")
+    at.session_state["industry_pill"] = "카페"
+    at.run()
+    assert any("입력 조건이 바뀌었습니다" in w.value for w in at.warning)
+
+
+def test_card_basis_and_sources():
+    t = _text(_run("노원로 1"))
+    assert "주소와 무관 · 업종·면적·층이 같은 업소 기준" in t
+    assert "표본 2,039곳" in t
+    for s in ("행정안전부 지방행정인허가", "우리마을가게 상권분석서비스", "15145167", "CC BY 4.0", "카카오"):
+        assert s in t
+    first = _text(AppTest.from_file("app/main.py", default_timeout=30).run())
+    assert "CC BY 4.0" in first

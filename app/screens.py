@@ -226,15 +226,38 @@ def render_form() -> dict | None:
             franchise = st.segmented_control("가맹점 여부", ("아니오", "예"), selection_mode="single",
                                              default="아니오", key="franchise_btn")
             submitted = st.form_submit_button("분석", type="primary", width="stretch")
-    if not submitted:
-        return None
-    return {
+    raw = {
         "address": address,
         "floor": int(floor),
         "area": float(area),
         "industry": industry,
         "franchise": None if franchise is None else franchise == "예",
     }
+    # 현재 폼 값 (문자열만 보관). 주소와 나머지 조건을 따로 둔다.
+    st.session_state["form_addr"] = str(address).strip()
+    st.session_state["form_cond"] = f"{raw['floor']}|{raw['area']}|{industry}|{raw['franchise']}"
+    if not submitted:
+        return None
+    return raw
+
+
+def mark_analyzed() -> None:
+    """분석을 시작한 시점의 폼 값을 기억한다 (문자열만)."""
+    st.session_state["last_addr"] = st.session_state.get("form_addr", "")
+    st.session_state["last_cond"] = st.session_state.get("form_cond", "")
+
+
+def stale_message(outcome) -> str | None:
+    """폼 값이 마지막 분석과 다르면 경고 문구, 같으면 None."""
+    if "last_addr" not in st.session_state:
+        return None
+    prev = getattr(getattr(getattr(outcome, "result", None), "query", None), "address", None)
+    prev = st.session_state["last_addr"] if prev is None else prev
+    if st.session_state.get("form_addr", "") != st.session_state["last_addr"]:
+        return f"주소가 바뀌었습니다. 아래는 이전 주소({esc(prev)})의 결과입니다. 분석을 다시 눌러 주세요."
+    if st.session_state.get("form_cond", "") != st.session_state.get("last_cond", ""):
+        return f"입력 조건이 바뀌었습니다. 아래는 이전 입력({esc(prev)})의 결과입니다. 분석을 다시 눌러 주세요."
+    return None
 
 
 def render_failure(outcome) -> None:
@@ -272,6 +295,7 @@ def _card_cohort(result, secs) -> None:
               label_visibility="collapsed")
     st.caption(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'} · "
                f"표본 {c.n:,}곳")
+    st.caption("주소와 무관 · 업종·면적·층이 같은 업소 기준")
     if c.small_sample:
         st.caption("참고용(표본 부족)")
 
@@ -334,6 +358,10 @@ def render_result(outcome) -> None:
     result, report = outcome.result, outcome.report
     secs = {s.key: s for s in report.sections}
 
+    stale = stale_message(outcome)
+    if stale:
+        st.warning(stale)
+
     if result.errors:
         notes = []
         for code in result.errors:
@@ -389,4 +417,17 @@ def render_result(outcome) -> None:
             st.caption(esc(line))
     else:
         st.caption("과거 통계이며 자리의 가치를 평가하지 않습니다.")
+
+
+SOURCES = (
+    "출처: 인허가 - 행정안전부 지방행정인허가(공공데이터포털) 일반음식점·휴게음식점 · "
+    "상권 - 서울시 우리마을가게 상권분석서비스(서울 열린데이터광장)",
+    "운영자 변경 - 식품의약품안전처 음식점 업소 인허가 변경 정보(공공데이터포털 15145167) · "
+    "행정동 경계 - 통계청 SGIS, vuski/admdongkor (CC BY 4.0) · 지도·주소 - 카카오",
+)
+
+
+def render_sources() -> None:
+    for line in SOURCES:
+        st.caption(line)  # 고정 문구라 escape 하지 않는다
 
