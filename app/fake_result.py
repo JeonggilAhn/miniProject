@@ -1,0 +1,262 @@
+"""core 가 만들어지기 전까지 쓰는 가짜 결과 (개발용, 12/23에 삭제).
+
+interfaces.md 3절의 필드를 그대로 따르는 합성 값이다. 상호·실주소 없음.
+주소 입력에 포함된 키워드로 시나리오를 고른다.
+  (없음) 정상 / "이력없음" 호실 이력 없음 / "부분실패" 모델·매출 실패
+  "못찾음" 주소 못 찾음 / "서울밖" 서울 밖 / "빌드안함" ArtifactError
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Optional
+
+INDUSTRIES = ("한식", "분식", "경양식", "일식", "중국식", "호프·치킨", "카페")
+
+
+class InputError(Exception):
+    def __init__(self, code: str, field: str = ""):
+        super().__init__(code)
+        self.code = code
+        self.field = field
+
+
+class GeocodeError(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class ArtifactError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class SiteQuery:
+    address: str
+    floor: int
+    area: float
+    industry: str
+    franchise: bool
+    tier: str = "guest"
+
+
+@dataclass(frozen=True)
+class Location:
+    road_key: str
+    jibun_key: str
+    gu: str
+    dong_code: Optional[str]
+    dong_name: Optional[str]
+
+
+@dataclass(frozen=True)
+class Cohort:
+    industry: str
+    area_bin: str
+    underground: bool
+    n: int
+    rate_2y: float
+    overall_rate_2y: float
+    small_sample: bool
+    survival: Optional[dict]
+    timing: Optional[tuple]
+
+
+@dataclass(frozen=True)
+class Factor:
+    feature: str
+    contribution: float
+
+
+@dataclass(frozen=True)
+class Divergence:
+    cell_grade: str
+    user_grade: str
+    reason_feature: Optional[str]
+    sentence: str
+
+
+@dataclass(frozen=True)
+class Risk:
+    grade: str
+    factors: Optional[tuple]
+    divergence: Optional[Divergence]
+
+
+@dataclass(frozen=True)
+class HistoryEntry:
+    label: str
+    industry: str
+    open_ym: str
+    close_ym: str
+    months: float
+
+
+@dataclass(frozen=True)
+class SpotHistory:
+    level: str
+    n_closed: int
+    mean_months: Optional[float]
+    baseline_months: float
+    since_year: Optional[int]
+    has_open_business: bool
+    entries: Optional[tuple]
+
+
+@dataclass(frozen=True)
+class Question:
+    rule: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Sales:
+    status: str
+    dong_name: Optional[str]
+    monthly_sales_per_store: Optional[float]
+    period: Optional[str]
+
+
+@dataclass(frozen=True)
+class SiteResult:
+    query: SiteQuery
+    location: Location
+    cohort: Optional[Cohort]
+    risk: Optional[Risk]
+    history: Optional[SpotHistory]
+    questions: Optional[tuple]
+    sales: Optional[Sales]
+    errors: tuple
+    tier: str
+
+
+@dataclass(frozen=True)
+class Section:
+    key: str
+    title: str
+    lines: tuple
+
+
+@dataclass(frozen=True)
+class Report:
+    sections: tuple
+    downloadable: bool
+
+
+def validate_input(raw: dict) -> SiteQuery:
+    address = "".join(c for c in str(raw.get("address", "")) if c.isprintable()).strip()
+    if not address:
+        raise InputError("address_empty", "address")
+    if len(address) > 100:
+        raise InputError("address_too_long", "address")
+    floor = raw.get("floor")
+    if not isinstance(floor, int) or floor == 0 or not -3 <= floor <= 50:
+        raise InputError("floor_out_of_range", "floor")
+    area = raw.get("area")
+    if not isinstance(area, (int, float)) or not 5 <= area <= 1000:
+        raise InputError("area_out_of_range", "area")
+    if raw.get("industry") not in INDUSTRIES:
+        raise InputError("unknown_industry", "industry")
+    if not isinstance(raw.get("franchise"), bool):
+        raise InputError("bad_franchise", "franchise")
+    return SiteQuery(address, floor, float(area), raw["industry"], raw["franchise"], "guest")
+
+
+def geocode(address: str) -> Location:
+    if "빌드안함" in address:
+        raise ArtifactError("fake")
+    if "못찾음" in address:
+        raise GeocodeError("not_found")
+    if "서울밖" in address:
+        raise GeocodeError("outside_seoul")
+    return Location("노원구|가상로|1-0", "가상동|1-0", "노원구", "11350000", "가상1동")
+
+
+def _area_bin(a: float) -> str:
+    if a < 20:
+        return "<20"
+    if a < 33:
+        return "20~33"
+    if a < 50:
+        return "33~50"
+    if a < 100:
+        return "50~100"
+    return "100+"
+
+
+def run(query: SiteQuery, loc: Location) -> SiteResult:
+    addr = query.address
+    errors: tuple = ()
+    cohort = Cohort(
+        query.industry, _area_bin(query.area), query.floor < 0,
+        n=2039, rate_2y=0.28, overall_rate_2y=0.235, small_sample=False,
+        survival={12: 0.84, 24: 0.72, 36: 0.64},
+        timing=(0.08, 0.09, 0.08, 0.07, 0.07, 0.06),
+    )
+    if "표본" in addr:
+        cohort = replace(cohort, n=12, small_sample=True, timing=None)
+    risk = Risk(
+        "high",
+        (Factor("franchise", 0.31), Factor("floor", -0.12), Factor("area", 0.08)),
+        Divergence("mid", "high", "franchise", "실측치보다 높은 것은 가맹점이 아니라는 조건이 반영됐기 때문입니다."),
+    )
+    if "이력없음" in addr:
+        history = SpotHistory("none", 0, None, 40.0, None, False, None)
+    else:
+        history = SpotHistory(
+            "spot", 3, 8.4, 40.0, 2017, "영업중" in addr,
+            (
+                HistoryEntry("업소 A", "일식", "2017-03", "2017-09", 5.6),
+                HistoryEntry("업소 B", query.industry, "2018-01", "2018-11", 10.3),
+                HistoryEntry("업소 C", query.industry, "2019-02", "2019-11", 9.4),
+            ),
+        )
+    questions = (
+        Question(1, "이 호실에서 업소 3곳이 문을 닫았습니다. 닫은 이유를 임대인·중개사에게 확인하세요."),
+        Question(2, "직전 업소도 같은 업종이었습니다. 남은 설비와 권리금 조건을 확인하세요."),
+        Question(3, "참고: 50~100㎡는 과거 2년 안에 16.5% 폐업 (조건을 바꾸면 위험이 줄어든다는 뜻은 아님)."),
+    )
+    if history.n_closed == 0:
+        questions = questions[2:]
+    if "부분실패" in addr:
+        risk = None
+        errors = ("model_load_failed", "sales_unmapped")
+    return SiteResult(query, loc, cohort, risk, history, questions, None, errors, "member")
+
+
+def apply_tier(result: SiteResult, tier: str) -> SiteResult:
+    return replace(result, tier=tier)
+
+
+_GRADE = {"low": "낮음", "mid": "보통", "high": "높음"}
+
+
+def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
+    secs = []
+    c = result.cohort
+    if c is not None:
+        a = f"{c.industry}, {c.area_bin}㎡, {'지하' if c.underground else '지상'}으로 문을 연"
+        secs.append(Section("cohort", "같은 조건 업소의 실제 결과", (
+            f"{a} {c.n:,}곳 중 {c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (대상 업종 전체 {c.overall_rate_2y * 100:.1f}%).",
+        )))
+    r = result.risk
+    if r is not None:
+        lines = [f"보조 등급: {_GRADE[r.grade]}"]
+        if r.divergence:
+            lines.append(r.divergence.sentence)
+        secs.append(Section("risk", "보조 위험 등급", tuple(lines)))
+    h = result.history
+    if h is not None:
+        if h.level == "none":
+            lines = ("기록된 음식점·카페 이력이 없습니다.",)
+        else:
+            lines = (f"{h.since_year}년 이후 {h.n_closed}번 바뀜, 평균 {h.mean_months:.1f}개월 "
+                     f"(서울에서 닫은 {result.query.industry} 평균 {h.baseline_months:.1f}개월).",)
+            if h.has_open_business:
+                lines += ("현재 영업 중인 업소가 있습니다.",)
+        secs.append(Section("history", "이 호실의 이력", lines))
+    if result.questions:
+        secs.append(Section("questions", "계약 전 확인 질문", tuple(q.text for q in result.questions)))
+    secs.append(Section("links", "더 보기", ("동네 인구·임대시세는 서울시 상권분석서비스에서 확인하세요.",)))
+    secs.append(Section("notice", "안내", ("과거 통계이며 자리의 가치를 평가하지 않습니다.",)))
+    return Report(tuple(secs), downloadable=result.tier == "member")
