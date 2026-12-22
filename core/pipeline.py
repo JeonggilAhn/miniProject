@@ -131,11 +131,12 @@ def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
 
 
 def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
-    """Spot/floor scope. Counts and tenure bin only, never dates/names/permit numbers."""
-    if h.level not in ("spot", "floor"):
+    """Spot/floor scope (building only for its sole license). Counts and tenure bin only, never dates/names/permit numbers."""
+    if h.level not in ("spot", "floor", "building"):
         return ()
     floor = h.level == "floor"
-    if floor and h.operator_scope != "floor":
+    building = h.level == "building"
+    if (floor and h.operator_scope != "floor") or (building and h.operator_scope != "building"):
         return ()
     n = h.n_operator_changes
     if h.operator_info == "unlinked":
@@ -144,7 +145,13 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
         return (OPERATOR_NONE,)
     sure = h.n_operator_changes_sure
     sure_txt = f"(확실 {sure}번)" if sure else ""
-    if floor:
+    if building:
+        if n == 0:
+            line = "이 건물의 유일한 음식점 인허가는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+        else:
+            line = (f"이 건물의 유일한 음식점 인허가(층 기록 없음)는 지금 인허가로 운영자가 {n}번{sure_txt} "
+                    "바뀌었습니다.")
+    elif floor:
         if n == 0:
             line = "같은 층 영업 중 업소는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
         else:

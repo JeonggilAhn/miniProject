@@ -628,10 +628,10 @@ def render_charts(result) -> None:
 
 def open_now_text(h) -> str:
     """'지금 영업 중 · 중국식 · 운영자 교체 5번(확실 4번)'. 업종·교체가 없으면 그 부분만 생략. 개업 시점·기간은 쓰지 않는다."""
-    if getattr(h, "level", None) == "building":
-        return "이 건물에 영업 중인 업소가 있습니다"
     scope = getattr(h, "operator_scope", None) or ("floor" if getattr(h, "level", None) == "floor" else None)
-    parts = ["같은 층 영업 중" if scope == "floor" else "지금 영업 중"]
+    if getattr(h, "level", None) == "building" and scope != "building":
+        return "이 건물에 영업 중인 업소가 있습니다"
+    parts = [{"floor": "같은 층 영업 중", "building": "같은 건물 영업 중"}.get(scope, "지금 영업 중")]
     ind = getattr(h, "open_industry", None)
     if ind:
         parts.append(esc(ind))

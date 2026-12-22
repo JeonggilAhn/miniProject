@@ -244,3 +244,19 @@ def test_report_floor_sentences():
 def test_floor_question1_not_asked():
     qs = build_questions(H(level="floor", n_closed=3, operator_scope="floor"), "한식")
     assert not [q for q in qs if q.rule == 1] and [q for q in qs if q.rule == 5]
+
+
+def test_building_sole_open_license_fills_fields():
+    # 북촌로2길 14 case: the building's only record is one open license without floor info
+    h = jd(df([([], 81.2, "일식", D(1997, 9, 23), None)], {0: ("matched", 5, 4, "ge3y")}))
+    assert h.level == "building" and h.operator_scope == "building"
+    assert h.n_operator_changes == 5 and h.n_operator_changes_sure == 4 and h.open_industry == "일식"
+    t = _text(H(level="building", n_closed=0, operator_scope="building", n_operator_changes=5,
+                n_operator_changes_sure=4))
+    assert "유일한 음식점 인허가(층 기록 없음)는 지금 인허가로 운영자가 5번(확실 4번)" in t
+
+
+def test_building_with_other_records_not_filled():
+    h = jd(df([([], 81.2, "일식", D(1997, 9, 23), None), ([], 40.0, "한식", D(2016, 1, 1), D(2018, 1, 1))],
+              {0: ("matched", 5, 4, "ge3y")}))
+    assert h.level == "building" and h.operator_scope is None and h.n_operator_changes is None

@@ -257,7 +257,7 @@ class SpotHistory:
     n_operator_changes_sure: int | None = None  # 그중 같은 날 상호도 바뀐 "확실" 교체
     operator_tenure_bin: str | None = None   # n_operator_changes >= 3일 때만 "lt1y" | "1to3y" | "ge3y", 그 외 None
     open_industry: str | None = None   # 12/22: spot 또는 floor 판정에서 그 호실/층의 영업 중 인허가가 1건일 때 그 업종만. 개업 시점·영업 기간은 넣지 않음(5.6)
-    operator_scope: str | None = None  # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | None
+    operator_scope: str | None = None  # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | "building"(건물의 유일한 기록일 때만) | None
     floor_areas: tuple[float, ...] | None = None   # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 중복 제거, 최대 5개). 면적 불일치 안내용
     # operator_info 값: "matched" | "unlinked"(영업 중 인허가가 있으나 식약처 변경 기록과 연결 안 됨) | "ambiguous" | "hidden" | "none"(영업 중 없음 또는 건물 단위)
     # 12/22 판정 변경: 같은 층 후보가 있으면 면적이 안 맞아도 building이 아니라 floor로 판정한다(같은 층 기록만 요약).

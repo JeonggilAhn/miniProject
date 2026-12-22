@@ -119,7 +119,7 @@ class SpotHistory:
     n_operator_changes_sure: int | None = None
     operator_tenure_bin: str | None = None   # n_operator_changes >= 3일 때만
     open_industry: str | None = None         # 12/22: spot 또는 floor 판정에서 영업 중 인허가가 1건일 때 그 업종만(개업 시점·기간은 넣지 않음)
-    operator_scope: str | None = None        # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | None
+    operator_scope: str | None = None        # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | "building"(건물의 유일한 기록일 때만) | None
     floor_areas: tuple[float, ...] | None = None  # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 최대 5개)
 
 

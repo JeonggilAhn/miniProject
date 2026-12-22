@@ -40,8 +40,14 @@ def _op_str(v) -> str | None:
 
 
 def _operator_fields(level: str, group: list[dict]) -> dict:
-    """Fill operator fields for spot/floor judgement with exactly one open license in scope."""
-    if level not in ("spot", "floor"):
+    """Fill operator fields for spot/floor judgement with exactly one open license in scope.
+
+    Building judgement too, but only when that open license is the building's only record
+    (no floor info, nothing else in the building), so the count cannot belong to another business.
+    """
+    if level == "building" and not (len(group) == 1 and group[0]["is_open"]):
+        return {}
+    if level not in ("spot", "floor", "building"):
         return {}
     opens = [r for r in group if r["is_open"]]
     if not opens:
@@ -105,7 +111,8 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
                     key=lambda r: (r["open"], r["close"]))
     has_open = any(r["is_open"] for r in group)
     opens = [r for r in group if r["is_open"]]
-    open_industry = opens[0]["industry"] if level in ("spot", "floor") and len(opens) == 1 else None
+    sole = level == "building" and len(group) == 1 and len(opens) == 1
+    open_industry = opens[0]["industry"] if (level in ("spot", "floor") and len(opens) == 1) or sole else None
     floor_areas = None
     if level == "floor":
         floor_areas = tuple(sorted({round(r["area"], 1) for r in group if r["area"] is not None})[:5])
