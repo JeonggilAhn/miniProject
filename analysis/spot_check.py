@@ -1,6 +1,6 @@
-"""호실 판정 검수 워크시트(30건)와 데모용 카페 후보 선별. 상호는 쓰지 않는다.
+"""호실 판정 검수 워크시트(주 30 + 예비 10, 기획서 3.7)와 데모용 카페 후보 선별. 상호는 쓰지 않는다.
 
-실행: python -m analysis.spot_check           (워크시트 data/processed/spot_check_30.csv, 카페 후보 요약 출력)
+실행: python -m analysis.spot_check [--summary]  (워크시트 data/processed/spot_check_30.csv, 카페 후보 요약 출력)
 core.history.judge를 그대로 호출해 서비스와 같은 판정을 얻는다(읽기만).
 """
 from __future__ import annotations
@@ -22,7 +22,6 @@ EXCLUDE_ADDR = re.compile(r"아파트|APT|apt|역사|[가-힣]역[ ,)]|지하철
                           r"상가동|세상|자이|푸르지오|래미안|힐스테이트|캐슬|아이파크|더샵|빌리지|파크|스퀘어|프라자|플라자|컨벤션|전시|병원|대학|학교")
 MAX_BUILDING = 30        # 같은 도로명 키 기록 수 상한
 MIN_OLD_YEAR = 2018      # 건물에 이 연도 이전 개업 기록이 있어야 함(신축 제외)
-LEVELS = ("spot", "floor", "building")
 
 
 def load_frame(root: Path) -> pd.DataFrame:
@@ -53,39 +52,211 @@ def run_judge(by_key: dict, row, floor: int, area: float):
     return judge(sub, row["road_key"], row["jibun_key"] or "", floor, area, 36.0)
 
 
-def build_worksheet(f: pd.DataFrame, per_level: int = 10, seed: int = 20261223, per_gu: int = 2) -> pd.DataFrame:
+STRATA = ("동시영업", "층·호실다름", "반복폐업")   # 기획서 3.7: 12 / 10 / 8
+QUOTA_MAIN = {"동시영업": 12, "층·호실다름": 10, "반복폐업": 8}
+QUOTA_RESERVE = {"동시영업": 4, "층·호실다름": 3, "반복폐업": 3}
+PRIORITY = ("반복폐업", "층·호실다름", "동시영업")   # 드문 층위부터 채운다
+HUMAN_COLS = ["서울시_호실_폐업수", "서울시_층_폐업수", "일치(호실)", "일치(층)", "판정불가", "메모"]
+COLS = ["번호", "표본층", "예비", "자치구", "도로명주소", "층", "층그룹", "면적", "우리 판정 단위",
+        "우리_호실_폐업수", "우리_층_폐업수", "우리_운영자_교체수"] + HUMAN_COLS
+GROUPS = ("1층", "지하", "2층 이상")
+
+
+def floor_group(floor: int) -> str:
+    if floor == 1:
+        return "1층"
+    if floor < 0:
+        return "지하"
+    return "2층 이상" if floor >= 2 else "기타"
+
+
+def classify_site(sub: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: float) -> dict | None:
+    """질의 1건(자리)의 우리 판정·층 기준 폐업 수·층위 플래그. 기록 없으면 None. core.history를 읽기만 한다."""
+    from core.history import AREA_TOL, _overlap, _rec, judge
+    h = judge(sub, road_key, jibun_key or "", floor, area, 36.0)
+    if h.level == "none":
+        return None
+    cands = [r for r in map(_rec, (row for _, row in sub[sub["road_key"] == road_key].iterrows()))
+             if floor in r["floors"]]
+    if not cands:
+        return None
+    closed = [r for r in cands if not r["is_open"] and r["close"] and r["open"]]
+    spot = [r for r in closed if r["area"] is not None and abs(r["area"] - area) <= area * AREA_TOL + 1e-9]
+    n_floor, n_spot = len(closed), len(spot)
+    return {"level": h.level, "n_ours": h.n_closed, "n_floor": n_floor, "n_spot": n_spot,
+            "n_ops": h.n_operator_changes,
+            "flags": {"동시영업": n_floor >= 1 and _overlap(cands),
+                      "층·호실다름": n_floor >= 1 and n_floor != n_spot,
+                      "반복폐업": n_spot >= 2}}
+
+
+FLOOR_MIN = {"지하": (5, 1), "2층 이상": (5, 1)}   # 층그룹별 (주 표본 최소, 예비 최소)
+
+
+def pick_sites(sites, quotas: dict, per_gu: int = 2, floor_min: dict | None = None,
+               main_quota: dict | None = None) -> dict:
+    """사이트(dict: gu, fg, flags, ...)로 층위별 정원을 채운다. 자치구당 층위별 per_gu곳 상한.
+
+    한 사이트는 한 층위에만 들어간다(PRIORITY 순서, 정원이 남은 첫 층위). 정원을 못 채우면 있는 만큼만.
+    floor_min: 층그룹별 (주, 예비) 최소 수. 먼저 채우고(자치구 상한 -> 풀어서 재시도), 사이트에 "_role"
+    (main/reserve)을 달아 둔다. 나머지 칸은 일반 순서로 채운다.
+    """
+    sites = list(sites)
+    picked = {s: [] for s in quotas}
+    gu_cnt = {s: {} for s in quotas}
+    taken: set[int] = set()
+
+    def place(i: int, cap: int, role: str | None) -> bool:
+        site = sites[i]
+        for s in PRIORITY:
+            if s not in quotas or not site["flags"].get(s) or len(picked[s]) >= quotas[s]:
+                continue
+            if gu_cnt[s].get(site["gu"], 0) >= cap:
+                continue
+            picked[s].append({**site, "_role": role})
+            gu_cnt[s][site["gu"]] = gu_cnt[s].get(site["gu"], 0) + 1
+            taken.add(i)
+            return True
+        return False
+
+    for g, (n_main, n_res) in (floor_min or {}).items():
+        need = [("main", n_main), ("reserve", n_res)]
+        for role, n in need:
+            got = 0
+            for cap in (per_gu, 10 ** 6):
+                for i, site in enumerate(sites):
+                    if got >= n:
+                        break
+                    if i not in taken and site.get("fg") == g and place(i, cap, role):
+                        got += 1
+                if got >= n:
+                    break
+    for i, site in enumerate(sites):
+        if all(len(picked[s]) >= quotas[s] for s in quotas):
+            break
+        if i not in taken:
+            place(i, per_gu, None)
+    return picked
+
+
+def split_main_reserve(items: list, n_main: int) -> tuple[list, list]:
+    """층그룹 최소로 뽑은 사이트의 역할을 지키며 주/예비로 나눈다."""
+    mains = [x for x in items if x.get("_role") == "main"]
+    ress = [x for x in items if x.get("_role") == "reserve"]
+    rest = [x for x in items if x.get("_role") is None]
+    k = max(0, n_main - len(mains))
+    return mains + rest[:k], ress + rest[k:]
+
+
+def iter_sites(f: pd.DataFrame, seed: int):
     cand = eligible(f).sample(frac=1, random_state=seed)
     by_key = {k: g for k, g in f[f["road_key"].isin(cand["road_key"])].groupby("road_key")}
-    # 질의: spot = 자기 층·면적, floor = 같은 층·면적 2.5배(면적 불일치), building = 기록 없는 층(40)
-    queries = {"spot": lambda r: (r["floors"][0], r["area"]),
-               "floor": lambda r: (r["floors"][0], round(r["area"] * 2.5, 1)),
-               "building": lambda r: (40, r["area"])}
-    picked = {lv: [] for lv in LEVELS}
-    used_keys, gu_cnt = set(), {lv: {} for lv in LEVELS}
+    seen = set()
     for _, r in cand.iterrows():
-        if all(len(v) >= per_level for v in picked.values()):
-            break
-        if r["road_key"] in used_keys:
+        if r["road_key"] in seen:
             continue
-        for lv in LEVELS:
-            if len(picked[lv]) >= per_level or gu_cnt[lv].get(r["gu"], 0) >= per_gu:
-                continue
-            fl, ar = queries[lv](r)
-            h = run_judge(by_key, r, int(fl), float(ar))
-            if h.level != lv or h.n_closed < 1:
-                continue
-            picked[lv].append({"자치구": r["gu"], "도로명주소": r["도로명주소"], "층": int(fl), "면적": float(ar),
-                               "우리 판정 단위": lv, "폐업 수": h.n_closed,
-                               "운영자 교체 수": h.n_operator_changes if h.n_operator_changes is not None else ""})
-            gu_cnt[lv][r["gu"]] = gu_cnt[lv].get(r["gu"], 0) + 1
-            used_keys.add(r["road_key"])
-            break
-    rows = [x for lv in LEVELS for x in picked[lv]]
+        seen.add(r["road_key"])
+        fl, ar = int(r["floors"][0]), float(r["area"])
+        c = classify_site(by_key[r["road_key"]], r["road_key"], r["jibun_key"] or "", fl, ar)
+        if c is None or not any(c["flags"].values()):
+            continue
+        yield {"gu": r["gu"], "fg": floor_group(fl), "addr": r["도로명주소"], "floor": fl, "area": ar, **c}
+
+
+def build_worksheet(f: pd.DataFrame, seed: int = 20261223) -> pd.DataFrame:
+    """주 표본 30(12/10/8) + 예비 10. 구 분산을 위해 상한 2곳 -> 모자라면 상한을 풀어 다시."""
+    quotas = {s: QUOTA_MAIN[s] + QUOTA_RESERVE[s] for s in STRATA}
+    sites = list(iter_sites(f, seed))
+    picked = pick_sites(sites, quotas, per_gu=2, floor_min=FLOOR_MIN)
+    if any(len(picked[s]) < quotas[s] for s in STRATA):
+        picked = pick_sites(sites, quotas, per_gu=4, floor_min=FLOOR_MIN)
+    rows = []
+    for s in STRATA:
+        mains, ress = split_main_reserve(picked[s], QUOTA_MAIN[s])
+        for x, res in [(x, False) for x in mains] + [(x, True) for x in ress]:
+            rows.append({"표본층": s, "예비": "Y" if res else "", "자치구": x["gu"],
+                         "도로명주소": x["addr"], "층": x["floor"], "층그룹": floor_group(x["floor"]),
+                         "면적": x["area"], "우리 판정 단위": x["level"], "우리_호실_폐업수": x["n_ours"],
+                         "우리_층_폐업수": x["n_floor"],
+                         "우리_운영자_교체수": x["n_ops"] if x["n_ops"] is not None else ""})
     ws = pd.DataFrame(rows)
+    ws = pd.concat([ws[ws["예비"] == ""], ws[ws["예비"] == "Y"]], ignore_index=True)
     ws.insert(0, "번호", range(1, len(ws) + 1))
-    for c in ("서울시_점포수", "서울시_운영자수", "일치여부", "메모"):
+    for c in HUMAN_COLS:
         ws[c] = ""
-    return ws
+    return ws[COLS]
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    if n == 0:
+        return (float("nan"), float("nan"))
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return (max(0.0, c - h), min(1.0, c + h))
+
+
+def _mark(v) -> bool | None:
+    s = str(v).strip().upper() if pd.notna(v) else ""
+    if s in ("O", "Y", "1", "TRUE", "일치"):
+        return True
+    if s in ("X", "N", "0", "FALSE", "불일치"):
+        return False
+    return None
+
+
+def summarize(path: Path, target: int = 30) -> dict:
+    """채운 워크시트 집계(주소 없음). 판정불가는 빼고 예비로 채워 최대 target건."""
+    d = pd.read_csv(path, encoding="utf-8-sig", dtype=str).fillna("")
+    d["_res"] = d["예비"].str.strip().eq("")
+    d["_na"] = d["판정불가"].map(_mark).eq(True)
+    d["_h"] = d["일치(호실)"].map(_mark)
+    d["_f"] = d["일치(층)"].map(_mark)
+    d["_done"] = d["_na"] | d["_h"].notna() | d["_f"].notna()
+    main = d[d["_res"]]
+    n_na_main = int((main["_na"]).sum())
+    res = d[~d["_res"] & d["_done"]]
+    valid_main = main[~main["_na"] & main["_h"].notna()]
+    need = max(0, target - len(valid_main))
+    used = res[~res["_na"] & res["_h"].notna()].head(need)
+    base = pd.concat([valid_main, used])
+    out = {"n_main_rows": len(main), "n_undetermined_main": n_na_main, "n_reserve_used": len(used),
+           "n_reserve_undetermined": int(res["_na"].sum()), "n_valid": len(base)}
+    for name, col in (("호실", "_h"), ("층", "_f")):
+        b = base[base[col].notna()]
+        k, n = int(b[col].astype(bool).sum()), len(b)
+        out[name] = {"k": k, "n": n, "rate": k / n if n else float("nan"), "ci95": wilson(k, n)}
+    for name, key in (("표본층", "표본층"), ("층그룹", "층그룹")):
+        tab = {}
+        for g, b in base.groupby(key):
+            tab[g] = {c: (int(b[c2].dropna().astype(bool).sum()), int(b[c2].notna().sum()))
+                      for c, c2 in (("호실", "_h"), ("층", "_f"))}
+        out[name] = tab
+    return out
+
+
+def print_summary(path: Path) -> None:
+    r = summarize(path)
+    print(f"주 표본 {r['n_main_rows']}행, 판정불가(주) {r['n_undetermined_main']}건, 예비 사용 {r['n_reserve_used']}건, "
+          f"집계 대상 {r['n_valid']}건")
+    for name in ("호실", "층"):
+        x = r[name]
+        lo, hi = x["ci95"]
+        print(f"일치({name}): {x['k']}/{x['n']} = {x['rate']:.1%}  Wilson 95% [{lo:.1%}, {hi:.1%}]")
+    for title in ("표본층", "층그룹"):
+        print(f"[{title}별 일치 k/n (호실 | 층)]")
+        for g, t in r[title].items():
+            print(f"  {g}: {t['호실'][0]}/{t['호실'][1]} | {t['층'][0]}/{t['층'][1]}")
+
+
+def check_old_empty(path: Path) -> bool:
+    """기존 워크시트에 사람이 채운 칸이 없으면 True."""
+    if not path.exists():
+        return True
+    d = pd.read_csv(path, encoding="utf-8-sig", dtype=str).fillna("")
+    human = [c for c in d.columns if c in HUMAN_COLS or c in ("서울시_점포수", "서울시_운영자수", "일치여부", "메모")]
+    return not d[human].apply(lambda s: s.str.strip().ne("")).any().any()
 
 
 def cafe_candidates(f: pd.DataFrame, k: int = 5, seed: int = 20261223) -> pd.DataFrame:
@@ -112,13 +283,22 @@ def cafe_candidates(f: pd.DataFrame, k: int = 5, seed: int = 20261223) -> pd.Dat
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     root = Path(__file__).resolve().parent.parent
+    out = root / "data/processed/spot_check_30.csv"
+    if "--summary" in sys.argv:
+        print_summary(out if len(sys.argv) < 3 or sys.argv[2].startswith("--") else Path(sys.argv[2]))
+        return
     f = load_frame(root)
     print(f"검수 후보 풀 {len(eligible(f)):,}건 (전체 {len(f):,})")
     ws = build_worksheet(f)
-    out = root / "data/processed/spot_check_30.csv"
+    if not check_old_empty(out):
+        out = root / "data/processed/spot_check_30_v2.csv"
+        print("기존 워크시트에 입력값 있음 -> v2로 저장")
     ws.to_csv(out, index=False, encoding="utf-8-sig")
-    print(f"워크시트 {len(ws)}건 -> {out.name}, 판정 단위별 {ws['우리 판정 단위'].value_counts().to_dict()}, "
-          f"자치구 {ws['자치구'].nunique()}곳")
+    main_ws = ws[ws["예비"] == ""]
+    print(f"워크시트 주 {len(main_ws)} + 예비 {len(ws) - len(main_ws)} -> {out.name}")
+    print("주 표본 층위별", main_ws["표본층"].value_counts().to_dict(), "| 예비", ws[ws["예비"] == "Y"]["표본층"].value_counts().to_dict())
+    print("층그룹(주)", main_ws["층그룹"].value_counts().to_dict(), "| 자치구 수", ws["자치구"].nunique())
+    print("우리 판정 단위(주)", main_ws["우리 판정 단위"].value_counts().to_dict())
     c = cafe_candidates(f)
     print("카페 후보")
     print(c.to_string(index=False))
