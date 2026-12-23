@@ -111,8 +111,8 @@ div[class*="st-key-tlrow_now"] [class*="st-key-tlb_"] p { color: #1E5F8A; font-w
 /* 12/23: 3rd accent (rose) = user's to-do (contract questions) only. blue = info, violet = caution */
 [class*="st-key-qcard_"] { border-left: 4px solid #E89AB0 !important; }
 .st-key-check_head strong { color: #C0365F; }
-[class*="st-key-qcard_"] [data-testid="stCheckbox"] input:checked + div, [class*="st-key-qcard_"] [data-testid="stCheckbox"] label span[data-checked="true"],
-[class*="st-key-qcard_"] [data-testid="stCheckbox"] [aria-checked="true"] { background-color: #C0365F !important; border-color: #C0365F !important; }
+[class*="st-key-qcard_"] [data-testid="stCheckbox"] label:has(input:checked) > span:first-child {
+  background-color: #C0365F !important; border-color: #C0365F !important; }
 [class*="st-key-qcard_"] [data-testid="stColumn"]:first-child { flex: 0 0 48px !important; width: 48px !important; min-width: 48px !important; }
 [class*="st-key-qcard_"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 12px !important; }
 [class*="st-key-qcard_"] [data-testid="stColumn"]:last-child { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; }
