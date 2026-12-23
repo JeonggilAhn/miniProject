@@ -7,6 +7,7 @@ exceptions.
 from __future__ import annotations
 
 import json
+import math
 import time
 import os
 import re
@@ -105,7 +106,7 @@ def _address_in_text(address: str, text: str) -> bool:
 
 def _number_in_text(value: float, text: str) -> bool:
     plain = text.replace(",", "")
-    return re.search(r"(?<![\d.])" + re.escape(_fmt(value)) + r"(?![\d])", plain) is not None
+    return re.search(r"(?<![\d.])" + re.escape(_fmt(value)) + r"(?!(?:\.\d|\d))", plain) is not None
 
 
 def _with_particle(word: str) -> str:
@@ -120,7 +121,8 @@ def _with_particle(word: str) -> str:
 def _num(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    f = float(value)
+    return f if math.isfinite(f) else None
 
 
 def _fmt(value: float) -> str:

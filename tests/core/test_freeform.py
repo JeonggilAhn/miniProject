@@ -289,3 +289,14 @@ def test_score_cases_counts_failures_by_code_and_retries_quota(monkeypatch):
     res = ff.score_cases(cases, post=post, pause=0.01, sleep=lambda s: None)
     assert res["valid"] == 0 and res["errors"] == {"quota": 1}
     assert calls["n"] == 2  # one retry after a quota error
+
+
+def test_non_finite_area_ignored_and_decimal_not_truncated():
+    f_nan = to_fill({"area_value": float("nan"), "area_unit": "m2"}, "가상로 12 카페")
+    f_inf = to_fill({"area_value": float("inf"), "area_unit": "m2"}, "가상로 12 카페")
+    assert f_nan.area is None and freeform.AREA_UNCERTAIN_NOTE not in f_nan.notes
+    assert f_inf.area is None and freeform.AREA_UNCERTAIN_NOTE not in f_inf.notes
+    f_part = to_fill({"area_value": 20, "area_unit": "pyeong"}, "가상로 12 20.5평 카페")
+    assert f_part.area is None and freeform.AREA_UNCERTAIN_NOTE in f_part.notes
+    f_exact = to_fill({"area_value": 20.5, "area_unit": "pyeong"}, "가상로 12 20.5평 카페")
+    assert f_exact.area == 67.8
