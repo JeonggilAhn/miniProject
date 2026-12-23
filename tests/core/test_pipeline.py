@@ -171,6 +171,18 @@ def test_sales_failure_partial(art_env, tmp_path, monkeypatch):
     assert r.sales.status == "error" and r.risk is not None and "sales_load_failed" in r.errors
 
 
+@pytest.mark.parametrize("victim", ["model_meta.json", "grade_cuts.json"])
+def test_tampered_model_json_is_model_load_failed(art_env, tmp_path, monkeypatch, victim):
+    import json
+    m = json.loads((art_env / "manifest.json").read_text(encoding="utf-8"))
+    assert victim in m["files"]
+    _broken_copy(art_env, tmp_path, monkeypatch)
+    p = tmp_path / "d" / victim
+    p.write_text(p.read_text(encoding="utf-8") + " ", encoding="utf-8")  # valid JSON, hash differs
+    a = artifacts.load_artifacts(tmp_path / "d")
+    assert "model_load_failed" in a.errors and a.model is None
+
+
 @pytest.mark.parametrize("victim", ["spots.parquet", "cohort_table.parquet"])
 def test_core_artifact_failure_raises(art_env, tmp_path, monkeypatch, victim):
     _broken_copy(art_env, tmp_path, monkeypatch, victim)
@@ -245,8 +257,15 @@ def test_sklearn_version_mismatch_is_model_load_failed(art_env, monkeypatch, cap
     d = art_env
     meta = json.loads((d / "model_meta.json").read_text(encoding="utf-8"))
     major, minor = sklearn.__version__.split(".")[:2]
+
+    def write_meta():
+        (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        mf = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        mf["files"]["model_meta.json"]["sha256"] = artifacts._sha256(d / "model_meta.json")
+        (d / "manifest.json").write_text(json.dumps(mf), encoding="utf-8")
+
     meta["sklearn_version"] = f"{major}.{int(minor) + 1}.0"
-    (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    write_meta()
     artifacts._cached.cache_clear()
     with caplog.at_level("WARNING"):
         a = artifacts.load_artifacts(d)
@@ -254,7 +273,7 @@ def test_sklearn_version_mismatch_is_model_load_failed(art_env, monkeypatch, cap
     assert meta["sklearn_version"] in caplog.text and sklearn.__version__ in caplog.text
     # patch version difference only is fine
     meta["sklearn_version"] = f"{major}.{minor}.99"
-    (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    write_meta()
     assert "model_load_failed" not in artifacts.load_artifacts(d).errors
 
 

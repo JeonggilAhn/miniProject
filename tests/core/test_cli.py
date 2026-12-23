@@ -199,6 +199,15 @@ def test_fallback_on_auth(tmp_path, monkeypatch):
     assert geo_mod.geocode(ADDR) == LOC
 
 
+def test_input_file_non_bool_demo_exit_2(env, capsys, tmp_path):
+    f = tmp_path / "bad_demo.json"
+    f.write_text(json.dumps({"address": "가상로 12", "floor": 1, "area": 30,
+                             "industry": "한식", "franchise": False, "demo": "false"}), encoding="utf-8")
+    code, out, _ = run_cli(["report", "--input-file", str(f), "--json"], capsys)
+    err = json.loads(out)["error"]
+    assert code == 2 and err["kind"] == "input" and err["code"] == "bad_demo"
+
+
 def test_input_file_invalid_tier_exit_2(env, capsys, tmp_path):
     f = tmp_path / "bad_tier.json"
     f.write_text(json.dumps({"address": "가상로 12", "floor": 1, "area": 30,

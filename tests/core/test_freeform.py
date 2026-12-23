@@ -226,16 +226,30 @@ def test_area_number_must_appear_and_note():
     ok = {"area_value": 20, "area_unit": "pyeong"}
     f = parse_freeform("가상로 12 20평", post=make_post(_ok(ok)))
     assert f.area == 66.1 and "면적을 확인하지 못했어요. 직접 입력해 주세요." not in f.notes
-    f = parse_freeform("가상로 12 넓은 편", post=make_post(_ok(ok)))  # invented number
+    f = parse_freeform("가상로 12 넓은 편", post=make_post(_ok(ok)))  # invented number, no unit in text: plain blank
+    assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." not in f.notes
+    f = parse_freeform("가상로 12 30㎡ 카페", post=make_post(_ok(ok)))  # unit number exists but differs: note
     assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." in f.notes
-    assert not any(n.startswith("문장에 없어 비워 둔 칸") and "면적" in n for n in f.notes)
     f = parse_freeform("가상로 12 5000㎡", post=make_post(_ok({"area_value": 5000, "area_unit": "m2"})))
     assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." in f.notes  # out of range
     f = parse_freeform("가상로 12 30 정도", post=make_post(_ok({"area_value": 30, "area_unit": None})))
-    assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." in f.notes  # unit missing
+    assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." not in f.notes  # no unit: not mentioned
     f = parse_freeform("가상로 12 카페", post=make_post(_ok({})))  # never mentioned: plain blank note
     assert "면적을 확인하지 못했어요. 직접 입력해 주세요." not in f.notes
     assert any("비워 둔 칸" in n and "면적" in n for n in f.notes)
+
+
+def test_area_needs_adjacent_unit():
+    p20 = {"area_value": 20, "area_unit": "pyeong"}
+    f = to_fill(p20, "가상로 20 1층 카페")
+    assert f.area is None and freeform.AREA_UNCERTAIN_NOTE not in f.notes
+    assert to_fill(p20, "가상로 20 1층 20평 카페").area == 66.1
+    assert to_fill(p20, "가상로 20 1층 20 평 카페").area == 66.1
+    assert to_fill({"area_value": 33, "area_unit": "m2"}, "가상로 20 1층 33㎡ 카페").area == 33.0
+    assert to_fill({"area_value": 33, "area_unit": "m2"}, "가상로 20 1층 33 m2 카페").area == 33.0
+    assert to_fill({"area_value": 33, "area_unit": "m2"}, "가상로 20 1층 33m² 카페").area == 33.0
+    assert to_fill({"area_value": 33, "area_unit": "m2"}, "가상로 20 1층 33 제곱 미터 카페").area == 33.0
+    assert to_fill({"area_value": 33, "area_unit": "m2"}, "가상로 20 1층 33제곱미터").area == 33.0
 
 
 def test_score_cases_with_fake_post():

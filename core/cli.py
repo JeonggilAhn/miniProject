@@ -84,6 +84,8 @@ def _merge_input_file(args) -> None:
     data = json.loads(text)
     if not isinstance(data, dict):
         raise InputError("bad_input_file", "input_file")
+    if "demo" in data and not isinstance(data["demo"], bool):
+        raise InputError("bad_demo", "demo")
     for k in _INPUT_KEYS:
         if k in data and hasattr(args, k):
             setattr(args, k, data[k])

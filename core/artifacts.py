@@ -98,6 +98,10 @@ def _check_sklearn_version(meta: dict) -> None:
 def _load_model(base: Path, manifest: dict) -> ModelBundle:
     import joblib
 
+    files = manifest.get("files", {})
+    for name in ("model_meta.json", "grade_cuts.json"):
+        if name in files:
+            _verify(base, manifest, name)
     meta = _read_json(base / "model_meta.json")
     model_path = base / "closure_model.joblib"
     if _sha256(model_path) != meta.get("sha256"):
