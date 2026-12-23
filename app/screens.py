@@ -167,6 +167,7 @@ def apply_map_click(lat: float, lng: float) -> bool:
     res = backend_adapter.pick_point(lat, lng)
     if res.status == "ok":
         st.session_state["addr_input"] = res.address
+        st.session_state["form_gen"] = st.session_state.get("form_gen", 0) + 1
         st.session_state["map_marker"] = (float(lat), float(lng))
         st.session_state["map_msg"] = (
             "ok", f"선택한 주소: {esc(res.address)} → 주소 칸에 입력했습니다. "
@@ -265,6 +266,7 @@ def fill_form_from_text() -> None:
         return
     # 12/23 결정: 문장에 없는 칸은 비운다 (앞 문장의 주소가 남아 엉뚱한 곳을 분석하지 않게)
     st.session_state["addr_input"] = "" if f.address is None else str(f.address)
+    st.session_state["form_gen"] = st.session_state.get("form_gen", 0) + 1
     if f.floor is None:
         st.session_state["floor_pill"] = None
     else:
@@ -286,10 +288,11 @@ def render_freeform() -> None:
     if not backend_adapter.freeform_available():
         return
     with st.expander("문장으로 입력하기 (선택)", expanded=False):
-        st.text_area("문장", max_chars=200, key="ff_text", label_visibility="collapsed", height=80,
-                     placeholder="예: 후암로 79 1층 20평 일식집, 개인 가게")
-        st.caption(FF_NOTICE)
-        st.button("폼 채우기", key="ff_btn", on_click=fill_form_from_text)
+        with st.form("ff_form", border=False):
+            st.text_area("문장", max_chars=200, key="ff_text", label_visibility="collapsed", height=80,
+                         placeholder="예: 후암로 79 1층 20평 일식집, 개인 가게")
+            st.caption(FF_NOTICE)
+            st.form_submit_button("폼 채우기", key="ff_btn", on_click=fill_form_from_text)
         msg = st.session_state.get("ff_msg")
         if msg:
             kind, lines = msg
@@ -351,7 +354,8 @@ def render_form() -> dict | None:
     # 기본값은 session_state로만 둔다 (default=와 같이 쓰면 콜백이 값을 바꿀 때 Streamlit 경고)
     for k, v in (("floor_pill", "1층"), ("franchise_btn", "아니오"), ("industry_pill", INDUSTRIES[0])):
         st.session_state.setdefault(k, v)
-    with st.form("site_form", border=False):
+    # 문장 채우기·지도 선택이 값을 넣으면 form_gen이 바뀐다. 새 폼이라 손으로 치다 만 값이 덮어쓰지 않는다.
+    with st.form(f"site_form_{st.session_state.get('form_gen', 0)}", border=False):
         address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 노원로 123",
                                 key="addr_input")
         c_fp, c_fh = st.columns([4, 1.2], vertical_alignment="bottom")
@@ -1013,6 +1017,8 @@ def year_text(r: dict, demo: bool = False, order: int = 0) -> str:
         return "지금" if r["kind"] == "now" else f"{order}번째"
     if not r["start"]:
         return r["end"]
+    if r["start"] == r["end"]:  # 같은 해 안에 시작·끝 ('2011~2011'로 보이지 않게)
+        return f"{r['start']}년 안"
     return f"{r['start']}~{r['end']}"
 
 
@@ -1068,9 +1074,9 @@ def period_ko(period: str | None) -> str:
     return _PERIOD.sub(lambda m: f"{m.group(1)}년 {m.group(2)}분기", period or "")
 
 
-SALES_TAG = "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님"
+SALES_TAG = "·업종 평균 · 영업 중 점포 기준 · 수익 아님"  # 앞에 "상권" 또는 "동네"
 LOCK_TITLE = "회원이면 볼 수 있어요"
-LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "동네 매출 참고")
+LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "매출 참고")
 
 
 def sales_area_label(sales, demo: bool = False) -> str:
@@ -1096,9 +1102,9 @@ def render_sales(result, secs) -> None:
         return  # 부분 실패는 위쪽 경고가 맡는다
     with st.container(key="sales_card"):
         with st.container(key="sales_head"):
-            st.markdown("동네 매출 참고(보조)")
+            st.markdown("매출 참고(보조)")
         with st.container(key="sales_tag"):
-            st.markdown(SALES_TAG)
+            st.markdown(("상권" if getattr(sales, "unit", "dong") == "trdar" else "동네") + SALES_TAG)
         big = sales_big(sales) if sales is not None else None
         if big:
             with st.container(key="sales_big"):

@@ -369,12 +369,12 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     if s is not None:
         if s.status == "ok":
             where = f"{result.location.gu}의 이 동" if demo_mode else f"{s.dong_name}"
-            secs.append(Section("sales", "동네 매출 참고", (
+            secs.append(Section("sales", "매출 참고", (
                 f"{where}의 {result.query.industry} 가게 한 곳의 한 달 평균 매출(추정)은 약 "
                 f"{round(s.monthly_sales_per_store / 1e4):,}만 원입니다 ({s.period}).",
                 "동네·업종 평균이며 영업 중 점포 기준, 추정이며 수익이 아닙니다.")))
         else:
-            secs.append(Section("sales", "동네 매출 참고", ("이 동·업종의 매출 참고 자료가 없습니다 (추정, 수익 아님).",)))
+            secs.append(Section("sales", "매출 참고", ("이 동·업종의 매출 참고 자료가 없습니다 (추정, 수익 아님).",)))
     secs.append(Section("links", "더 보기", ("동네 인구·임대시세는 서울시 상권분석서비스에서 확인하세요.",)))
     secs.append(Section("notice", "안내", ("과거 통계이며 자리의 가치를 평가하지 않습니다.",)))
     return Report(tuple(secs), downloadable=result.tier == "member")

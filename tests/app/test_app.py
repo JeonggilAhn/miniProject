@@ -66,10 +66,10 @@ def test_normal():
     assert "2,039곳" in t and "28.0%" in t and "높음" in t
     assert len(at.get("vega_lite_chart")) == 3  # 면적별, 가게가 버틴 기간, 폐업 시기 (픽토그램은 아이콘)
     assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
-    assert "2017~2017" in t and "6개월 영업하고 문을 닫았어요" in t
+    assert "2017년 안" in t and "6개월 영업하고 문을 닫았어요" in t
     assert "평균 8.4개월 영업" in t and "폐업 3곳, 평균 8.4개월" in t
     assert "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
-    assert "동네 매출 참고(보조)" in t and "약 3,860만 원" in t  # 회원 기본: 매출 참고 패널
+    assert "매출 참고(보조)" in t and "약 3,860만 원" in t  # 회원 기본: 매출 참고 패널
 
 
 def test_no_history():
@@ -715,7 +715,7 @@ def test_guest_hides_details_and_shows_lock_card():
     _set_view(at, tier="비회원")
     g = _clean(at)
     assert at.session_state["outcome"].result.tier == "guest"
-    assert "이 자리를 거쳐 간 가게" not in g and "더 알아보기" not in g and "동네 매출 참고(보조)" not in g
+    assert "이 자리를 거쳐 간 가게" not in g and "더 알아보기" not in g and "매출 참고(보조)" not in g
     assert "회원이면 볼 수 있어요" in g
     for item in screens.LOCK_ITEMS:
         assert item in g
@@ -730,7 +730,7 @@ def test_guest_hides_details_and_shows_lock_card():
         assert s in member and s in g
     _set_view(at, tier="회원")  # 다시 회원
     m2 = _clean(at)
-    assert "이 자리를 거쳐 간 가게" in m2 and "회원이면 볼 수 있어요" not in m2 and "동네 매출 참고(보조)" in m2
+    assert "이 자리를 거쳐 간 가게" in m2 and "회원이면 볼 수 있어요" not in m2 and "매출 참고(보조)" in m2
 
 
 def test_guest_tile_placeholder_when_entries_hidden():
@@ -795,14 +795,14 @@ def test_demo_mode_sales_sentence_uses_gu():
 
 def test_sales_panel_ok_and_none():
     t = _clean(_run("노원로 1"))
-    assert "동네 매출 참고(보조)" in t and "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" in t
+    assert "매출 참고(보조)" in t and "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" in t
     assert "약 3,860만 원" in t and "가게 한 곳 한 달 평균 · 10곳 기준 · 2025년 3분기~2026년 2분기" in t and t.count("3,860만") == 1
     assert "추정이며 수익이 아닙니다" in t
     t = _clean(_run("노원로 매출없음"))
-    assert "동네 매출 참고(보조)" in t and "매출 참고 자료가 없습니다" in t and "만 원" not in t
+    assert "매출 참고(보조)" in t and "매출 참고 자료가 없습니다" in t and "만 원" not in t
     # 부분 실패(sales None)는 기존 안내만
     t = _clean(_run("노원로 부분실패"))
-    assert "동네 매출 참고(보조)" not in t and "매출 참고를 불러오지 못했습니다" in t
+    assert "매출 참고(보조)" not in t and "매출 참고를 불러오지 못했습니다" in t
 
 
 def test_sales_big_number_rounding():
@@ -854,3 +854,9 @@ def test_open_list_when_several_open_businesses():
     assert "21㎡ 분식 · 교체 정보 없음" in t and "33㎡ 한식 · 운영자 교체 2번" in t and "58.5㎡ 카페 · 운영자 교체 없음" in t
     g = _clean(_set_view(_run("노원로 여러가게"), tier="비회원"))
     assert "33㎡ 한식" not in g  # 비회원은 목록 없음
+
+
+def test_year_text_same_year():
+    from app.screens import year_text
+    assert year_text({"kind": "op", "start": "2011", "end": "2011"}) == "2011년 안"
+    assert year_text({"kind": "op", "start": "2011", "end": "2015"}) == "2011~2015"
