@@ -267,3 +267,11 @@ def test_sales_lookup_exception_becomes_partial_error(art_env, monkeypatch):
     monkeypatch.setattr(sales_mod, "lookup_area", boom)
     r = run(Q, LOC)
     assert r.sales.status == "error" and "sales_error" in r.errors and r.cohort is not None
+
+
+def test_render_report_zero_cohort_no_nan(art_env):
+    from dataclasses import replace
+    full = run(Q, LOC)
+    empty = replace(full, cohort=replace(full.cohort, n=0, rate_2y=float("nan"), small_sample=True))
+    out = text_of(render_report(empty))
+    assert "nan%" not in out and "업소 기록이 없습니다" in out

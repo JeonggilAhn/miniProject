@@ -278,12 +278,18 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
            f"{'가맹점' if q.franchise else '가맹점 아님'}."
     if c is not None:
         floor_ko = "지하" if c.underground else "지상"
-        lines = [head,
-                 f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 {c.n:,}곳 중 "
-                 f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 "
-                 f"{c.overall_rate_2y * 100:.1f}%)."]
-        if c.small_sample:
-            lines.append("참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다.")
+        if c.n == 0 or not math.isfinite(c.rate_2y):
+            lines = [head,
+                     f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 "
+                     "업소 기록이 없습니다.",
+                     "참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다."]
+        else:
+            lines = [head,
+                     f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 {c.n:,}곳 중 "
+                     f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 "
+                     f"{c.overall_rate_2y * 100:.1f}%)."]
+            if c.small_sample:
+                lines.append("참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다.")
     else:
         lines = [head, "같은 조건 업소 집계를 불러오지 못했습니다."]
     secs.append(Section("cohort", "같은 조건 업소의 실제 결과", tuple(lines)))
