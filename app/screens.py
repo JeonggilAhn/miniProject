@@ -675,6 +675,10 @@ def open_now_text(h) -> str:
     return " · ".join(parts)
 
 
+OP_SAME_LICENCE = "같은 인허가"
+OP_INDUSTRY_NOTE = "업종은 지금 인허가 기준입니다. 지난 운영자의 업종은 기록이 없어 알 수 없습니다."
+
+
 def history_rows(h) -> list[dict]:
     """타임라인 행: 폐업 업소 + 지금 인허가 안 운영자들 + 지금. 시작 순서. 상호·월일은 없다.
 
@@ -694,7 +698,7 @@ def history_rows(h) -> list[dict]:
             b = tenures[k] if k < len(tenures) else None
             kind_txt = "넘김" if (k < len(sure) and sure[k]) else "넘김(추정)"
             end = str(years[k + 1]) if k + 1 < len(years) - 1 else ""
-            rows.append({"kind": "operator", "start": str(years[k]), "end": end, "industry": ind,
+            rows.append({"kind": "operator", "start": str(years[k]), "end": end, "industry": OP_SAME_LICENCE,
                          "badge": f"{OP_CHIP.get(b, '기간 미상')} · {kind_txt}", "short": b == "lt1y"})
         rows.append({"kind": "now", "start": "", "end": "지금", "industry": ind,
                      "badge": "지금 영업 중", "short": False})
@@ -734,6 +738,8 @@ def render_timeline(result) -> None:
             with st.container(key="opsum"):
                 st.markdown(summary)
             st.caption("1년 안에 넘긴 양도는 창업 실패일 가능성이 있지만, 이 자료로 확정할 수는 없습니다.")
+        if getattr(h, "operator_years", None):
+            st.caption(OP_INDUSTRY_NOTE)
         if getattr(h, "n_operator_changes", None):
             st.caption(OPERATOR_NOTE)
         if h.level == "building" and getattr(h, "operator_scope", None) != "building" and h.has_open_business:

@@ -547,3 +547,4 @@ def test_history_rows_hide_current_operator_start_year():
     rows = screens.history_rows(h)
     assert [(r["start"], r["end"]) for r in rows] == [("1997", "2003"), ("2003", "2004"), ("2004", ""), ("", "지금")]
     assert all("2019" not in (r["start"] + r["end"]) for r in rows)
+    assert [r["industry"] for r in rows] == ["같은 인허가"] * 3 + ["일식"]
