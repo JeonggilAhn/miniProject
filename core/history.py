@@ -178,8 +178,7 @@ def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: 
         if cands:
             break
     if cands:
-        lo, hi = area * (1 - AREA_TOL), area * (1 + AREA_TOL)
-        matched = [r for r in cands if r["area"] is not None and lo <= r["area"] <= hi]
+        matched = [r for r in cands if r["area"] is not None and abs(r["area"] - area) <= area * AREA_TOL + 1e-9]
         unknown = [r for r in cands if r["area"] is None]
         # rule 2: only area-matched go to the unit; rule 3: overlap lowers to floor level.
         # 12/22: same-floor candidates never fall to building, even if no area matches.

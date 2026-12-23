@@ -487,7 +487,7 @@ def area_mismatch(result) -> tuple[float, ...]:
     if not areas:
         return ()
     mine = float(result.query.area)
-    if any(abs(float(a) - mine) <= mine * AREA_TOL for a in areas):
+    if any(abs(float(a) - mine) <= mine * AREA_TOL + 1e-9 for a in areas):
         return ()
     return tuple(float(a) for a in areas)[:3]
 

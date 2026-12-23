@@ -904,3 +904,8 @@ def test_trdar_unavailable_soft_info():
 
 def test_timing_labels_match_cohort_edges():
     assert screens.TIMING_LABELS[0] == "1~6개월" and len(screens.TIMING_LABELS) == 6
+
+
+def test_area_mismatch_float_boundary():
+    h = N(level="floor", floor_areas=(115.0,))
+    assert screens.area_mismatch(N(history=h, query=N(area=100.0))) == ()

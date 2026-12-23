@@ -133,7 +133,7 @@ def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
     if h.level != "floor" or not h.floor_areas:
         return ()
     tol = history_mod.AREA_TOL
-    if any(area * (1 - tol) <= a <= area * (1 + tol) for a in h.floor_areas):
+    if any(abs(a - area) <= area * tol + 1e-9 for a in h.floor_areas):
         return ()
     areas = ", ".join(f"{a:g}㎡" for a in h.floor_areas)
     return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
