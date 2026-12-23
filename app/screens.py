@@ -221,7 +221,8 @@ def render_map_picker() -> None:
         st.rerun()
     msg = st.session_state.get("map_msg")
     if msg:
-        (st.success if msg[0] == "ok" else st.warning)(msg[1])
+        text = MAP_OK_DEMO if (msg[0] == "ok" and _demo()) else msg[1]
+        (st.success if msg[0] == "ok" else st.warning)(text)
 
 
 def render_input_card(collapsed: bool) -> dict | None:

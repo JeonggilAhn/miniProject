@@ -919,3 +919,14 @@ def test_guest_open_list_tile_says_member_view():
                  n_open=3, open_businesses=(N(area=33.0, industry="한식", n_changes=1),),
                  entries=(), n_closed=1, mean_months=10.0)
     assert screens.fact_tiles(h_member)[0] == ("3곳", "지금 영업 중인 가게", "가게별 교체는 아래", False)
+
+
+def test_map_msg_hides_address_when_demo_toggled_later(fake_map):
+    at = AppTest.from_function(_picker_script, default_timeout=30).run()
+    fake_map["value"] = {"lat": 37.55, "lng": 127.0, "n": 1}
+    at.run()
+    assert any("가상로" in s.value for s in at.success)
+    at.session_state["demo_mode"] = True
+    at.run()
+    msgs = [s.value for s in at.success]
+    assert msgs and all("가상로" not in m for m in msgs) and screens.MAP_OK_DEMO in msgs
