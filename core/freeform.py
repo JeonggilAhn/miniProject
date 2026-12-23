@@ -7,6 +7,7 @@ exceptions.
 from __future__ import annotations
 
 import json
+import math
 import time
 import os
 import re
@@ -103,9 +104,19 @@ def _address_in_text(address: str, text: str) -> bool:
     return (name + num) in squashed
 
 
-def _number_in_text(value: float, text: str) -> bool:
+_AREA_UNIT = r"\s*(?:평방미터|평|㎡|m2|m²|제곱\s*미터)"
+
+
+def _area_in_text(value: float, text: str) -> bool:
+    """The area number must be immediately followed by an area unit (so an address number does not count)."""
     plain = text.replace(",", "")
-    return re.search(r"(?<![\d.])" + re.escape(_fmt(value)) + r"(?![\d])", plain) is not None
+    pat = r"(?<![\d.])" + re.escape(_fmt(value)) + r"(?!(?:\.\d|\d))" + _AREA_UNIT
+    return re.search(pat, plain, re.IGNORECASE) is not None
+
+
+def _any_area_in_text(text: str) -> bool:
+    plain = text.replace(",", "")
+    return re.search(r"\d" + _AREA_UNIT, plain, re.IGNORECASE) is not None
 
 
 def _with_particle(word: str) -> str:
@@ -120,7 +131,8 @@ def _with_particle(word: str) -> str:
 def _num(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    f = float(value)
+    return f if math.isfinite(f) else None
 
 
 def _fmt(value: float) -> str:
@@ -156,9 +168,9 @@ def to_fill(data, text: str | None = None) -> FormFill:
     area = None
     value = _num(data.get("area_value"))
     unit = data.get("area_unit")
-    if value is not None and text is not None and not _number_in_text(value, text):
+    if value is not None and text is not None and not _area_in_text(value, text):
         value, unit = None, None
-        area_mentioned = True
+        area_mentioned = _any_area_in_text(text)
     else:
         area_mentioned = value is not None
     if value is not None and unit == "pyeong":

@@ -84,6 +84,8 @@ def _merge_input_file(args) -> None:
     data = json.loads(text)
     if not isinstance(data, dict):
         raise InputError("bad_input_file", "input_file")
+    if "demo" in data and not isinstance(data["demo"], bool):
+        raise InputError("bad_demo", "demo")
     for k in _INPUT_KEYS:
         if k in data and hasattr(args, k):
             setattr(args, k, data[k])
@@ -93,8 +95,9 @@ def _execute(args) -> SiteResult:
     for name in ("address", "floor", "area", "industry"):
         if getattr(args, name, None) in (None, ""):
             raise InputError("missing", name)
+    tier = args.tier if args.cmd == "report" else "member"
     raw = {"address": args.address, "floor": args.floor, "area": args.area,
-           "industry": args.industry, "franchise": args.franchise, "tier": "member"}
+           "industry": args.industry, "franchise": args.franchise, "tier": tier}
     query = validate_input(raw)
     loc = geocode(query.address)
     return run(query, loc)

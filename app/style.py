@@ -137,6 +137,13 @@ div[class*="st-key-tlrow_now"] [class*="st-key-tlb_"] p { color: #1E5F8A; font-w
 [class*="st-key-pc_"] span[role="img"], [class*="st-key-qicon_"] span[role="img"] { display: block; line-height: 1; }
 [class*="st-key-qicon_"] { display: flex !important; align-items: center !important; justify-content: center !important; padding: 0 !important; }
 [class*="st-key-qicon_"] span[role="img"] { font-size: 20px !important; }
+@media (max-width: 640px) {
+  .st-key-picto { flex-wrap: wrap !important; gap: 6px !important; }
+  [class*="st-key-pc_"] { flex: 0 0 36px !important; width: 36px !important; height: 36px !important; min-width: 36px !important; min-height: 36px !important; }
+  [class*="st-key-pc_"] p span[role="img"] { font-size: 22px !important; }
+  .st-key-hero_pct p { font-size: 36px; text-align: left; }
+  .st-key-hero_pctlabel p { text-align: left; }
+}
 </style>"""
 
 

@@ -436,6 +436,21 @@ def test_download_and_checkboxes():
     assert "계약 전에 꼭 물어볼 것" in _text(at)
 
 
+def test_checklist_cleared_on_new_analysis():
+    at = _run("노원로 1")
+    at.checkbox[0].check().run()
+    assert at.checkbox[0].value is True
+    at.button(key="edit_btn").click().run()
+    at = _run("노원로 2", at=at)
+    assert not at.exception
+    assert all(c.value is False for c in at.checkbox)
+
+
+def test_floor_high_caption_shown():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert any("4층 이상을 골랐을 때만" in c.value for c in at.caption)
+
+
 def test_note_markdown():
     o = backend_adapter.analyze({"address": "노원로 1", "floor": 1, "area": 30.0, "industry": "카페", "franchise": False})
     md = screens.note_markdown(o.report)
@@ -900,3 +915,38 @@ def test_trdar_unavailable_soft_info():
     assert any("동네 평균으로 보여 드려요" in i.value for i in at.info)
     assert not any("동네 평균으로 보여 드려요" in w.value for w in at.warning)
     assert "같은 조건" in _text(at)  # 결과 화면은 그대로
+
+
+def test_timing_labels_match_cohort_edges():
+    assert screens.TIMING_LABELS[0] == "1~6개월" and len(screens.TIMING_LABELS) == 6
+
+
+def test_area_mismatch_float_boundary():
+    h = N(level="floor", floor_areas=(115.0,))
+    assert screens.area_mismatch(N(history=h, query=N(area=100.0))) == ()
+
+
+def test_guest_open_list_tile_says_member_view():
+    h_guest = N(level="floor", operator_years=None, n_operator_changes=None, operator_tenures=None,
+                n_open=3, open_businesses=None, entries=None, n_closed=1, mean_months=10.0)
+    assert screens.fact_tiles(h_guest)[0] == ("3곳", "지금 영업 중인 가게", "회원 보기", False)
+    h_member = N(level="floor", operator_years=None, n_operator_changes=None, operator_tenures=None,
+                 n_open=3, open_businesses=(N(area=33.0, industry="한식", n_changes=1),),
+                 entries=(), n_closed=1, mean_months=10.0)
+    assert screens.fact_tiles(h_member)[0] == ("3곳", "지금 영업 중인 가게", "가게별 교체는 아래", False)
+
+
+def test_map_msg_hides_address_when_demo_toggled_later(fake_map):
+    at = AppTest.from_function(_picker_script, default_timeout=30).run()
+    fake_map["value"] = {"lat": 37.55, "lng": 127.0, "n": 1}
+    at.run()
+    assert any("가상로" in s.value for s in at.success)
+    at.session_state["demo_mode"] = True
+    at.run()
+    msgs = [s.value for s in at.success]
+    assert msgs and all("가상로" not in m for m in msgs) and screens.MAP_OK_DEMO in msgs
+
+
+def test_narrow_width_css_rule():
+    from app import style
+    assert "@media (max-width: 640px)" in style.CSS and "flex-wrap: wrap !important" in style.CSS

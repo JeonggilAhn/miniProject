@@ -12,7 +12,7 @@ from . import risk as risk_mod
 from . import sales as sales_mod
 from .artifacts import get_artifacts
 from .questions import build_questions
-from .types import (Location, Report, Section, SiteQuery, SiteResult, SpotHistory)
+from .types import (Location, Report, Sales, Section, SiteQuery, SiteResult, SpotHistory)
 
 log = logging.getLogger("core.pipeline")
 
@@ -65,10 +65,15 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         log.warning("history failed: %s", type(exc).__name__)
         errors.append("history_failed")
 
-    sales = sales_mod.lookup_area(art.sales, art.sales_trdar, art.trdar_map, loc.road_key,
-                                  loc.dong_code, loc.dong_name, query.industry)
-    if sales.status == "unmapped":
-        errors.append("sales_unmapped")
+    try:
+        sales = sales_mod.lookup_area(art.sales, art.sales_trdar, art.trdar_map, loc.road_key,
+                                      loc.dong_code, loc.dong_name, query.industry)
+        if sales.status == "unmapped":
+            errors.append("sales_unmapped")
+    except Exception as exc:
+        log.warning("sales failed: %s", type(exc).__name__)
+        sales = Sales("error", loc.dong_name, None, None)
+        errors.append("sales_error")
     return SiteResult(query, loc, cohort, risk, hist, questions, sales, tuple(errors), "member")
 
 
@@ -133,7 +138,7 @@ def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
     if h.level != "floor" or not h.floor_areas:
         return ()
     tol = history_mod.AREA_TOL
-    if any(area * (1 - tol) <= a <= area * (1 + tol) for a in h.floor_areas):
+    if any(abs(a - area) <= area * tol + 1e-9 for a in h.floor_areas):
         return ()
     areas = ", ".join(f"{a:g}㎡" for a in h.floor_areas)
     return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
@@ -273,12 +278,18 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
            f"{'가맹점' if q.franchise else '가맹점 아님'}."
     if c is not None:
         floor_ko = "지하" if c.underground else "지상"
-        lines = [head,
-                 f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 {c.n:,}곳 중 "
-                 f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 "
-                 f"{c.overall_rate_2y * 100:.1f}%)."]
-        if c.small_sample:
-            lines.append("참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다.")
+        if c.n == 0 or not math.isfinite(c.rate_2y):
+            lines = [head,
+                     f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 "
+                     "업소 기록이 없습니다.",
+                     "참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다."]
+        else:
+            lines = [head,
+                     f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 {c.n:,}곳 중 "
+                     f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 "
+                     f"{c.overall_rate_2y * 100:.1f}%)."]
+            if c.small_sample:
+                lines.append("참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다.")
     else:
         lines = [head, "같은 조건 업소 집계를 불러오지 못했습니다."]
     secs.append(Section("cohort", "같은 조건 업소의 실제 결과", tuple(lines)))

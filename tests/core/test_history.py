@@ -33,6 +33,9 @@ def test_area_tolerance_boundaries():
             ([1], 25.5, "한식", D(2020, 1, 1), D(2021, 1, 1))]
     h = j(rows)
     assert h.level == "spot" and h.n_closed == 2
+    # IEEE 754: 100 * 1.15 == 114.99999999999999, 50 * 1.15 == 57.49999999999999
+    assert j([([1], 115.0, "한식", D(2020, 1, 1), D(2021, 1, 1))], area=100.0).level == "spot"
+    assert j([([1], 57.5, "한식", D(2020, 1, 1), D(2021, 1, 1))], area=50.0).level == "spot"
 
 
 def test_overlap_lowers_to_floor():
