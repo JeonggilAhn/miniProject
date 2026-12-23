@@ -412,7 +412,7 @@ def render_area_notice(result) -> None:
     areas = area_mismatch(result)
     if not areas:
         return
-    shown = " · ".join(f"{a:.1f}㎡" for a in areas)
+    shown = " · ".join(f"{a:g}㎡" for a in areas)
     st.info(f"같은 층 기록 면적: {shown}. 면적이 다르면 같은 호실로 보지 않습니다. "
             "계약서·건축물대장 면적으로 다시 분석해 보세요.")
     cols = st.columns(len(areas))
@@ -855,7 +855,8 @@ def op_chain_summary(h) -> str | None:
     if not t:
         return None
     k = sum(1 for b in t if b == "lt1y")
-    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼어요"
+    s = (f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼어요" if k
+         else f"지난 운영자 {len(t)}명 중 1년 안에 넘긴 사람은 없어요")
     share, ind = getattr(h, "operator_short_share", None), getattr(h, "open_industry", None)
     if share is not None and ind:
         s += f" · 서울 {esc(ind)} 평균 {share * 100:.0f}%"

@@ -29,14 +29,14 @@ def test_assess_factors_top3_and_divergence_up():
     assert [f.feature for f in r.factors] == ["area", "industry", "franchise"]
     assert r.factors[0].contribution == pytest.approx(-0.8)
     assert r.divergence.reason_feature == "franchise"
-    assert r.divergence.sentence == ("같은 조건 업소의 실제 폐업률은 28.0%입니다. 등급이 더 높은 것은 "
-                                     "가맹점이 아니라는 조건이 반영됐기 때문입니다.")
+    assert r.divergence.sentence == ("같은 조건 업소의 실제 폐업률은 28.0%입니다. 같은 조건 가게들의 평균 등급은 낮음인데 "
+                                     "이 자리는 높음입니다. 차이는 주로 가맹점이 아니라는 조건에서 나옵니다.")
 
 
 def test_divergence_down_uses_negative_terms():
     r = risk.assess(Z, META, CUTS, 0.1, "high", XBAR, Q, 0.28)
     assert r.grade == "low" and r.divergence.reason_feature == "area"
-    assert "더 낮은" in r.divergence.sentence
+    assert "평균 등급은 높음인데 이 자리는 낮음" in r.divergence.sentence and "때문" not in r.divergence.sentence
 
 
 def test_same_grade_none_and_null_cell_none():

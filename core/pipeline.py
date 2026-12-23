@@ -134,7 +134,7 @@ def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
     tol = history_mod.AREA_TOL
     if any(area * (1 - tol) <= a <= area * (1 + tol) for a in h.floor_areas):
         return ()
-    areas = ", ".join(f"{a:.1f}㎡" for a in h.floor_areas)
+    areas = ", ".join(f"{a:g}㎡" for a in h.floor_areas)
     return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
 
 
@@ -181,7 +181,8 @@ def short_tenure_sentence(h: SpotHistory) -> str:
     """'지난 운영자 5명 중 2명이 1년 안에 넘겼습니다 (서울 일식 평균 18%).' 날짜는 쓰지 않는다."""
     t = h.operator_tenures or ()
     k = sum(1 for b in t if b == "lt1y")
-    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼습니다"
+    s = (f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼습니다" if k
+         else f"지난 운영자 {len(t)}명 중 1년 안에 넘긴 사람은 없습니다")
     if h.operator_short_share is not None and h.open_industry:
         s += f" (서울 {h.open_industry} 평균 {h.operator_short_share * 100:.0f}%)"
     return s + "."
@@ -256,8 +257,8 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     if c is not None:
         floor_ko = "지하" if c.underground else "지상"
         lines = [head,
-                 f"{c.industry}, {c.area_bin}㎡, {floor_ko}으로 문을 연 {c.n:,}곳 중 "
-                 f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (대상 업종 전체 "
+                 f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 {c.n:,}곳 중 "
+                 f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 "
                  f"{c.overall_rate_2y * 100:.1f}%)."]
         if c.small_sample:
             lines.append("참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다.")

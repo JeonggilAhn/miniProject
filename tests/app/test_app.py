@@ -599,7 +599,7 @@ def test_input_stays_open_after_failure():
 # ---- 판정 단위·면적 안내 ----
 def test_area_mismatch_notice_and_button():
     at = _run("노원로 같은층")
-    assert any("같은 층 기록 면적: 40.0㎡ · 58.2㎡." in i.value for i in at.info)
+    assert any("같은 층 기록 면적: 40㎡ · 58.2㎡." in i.value for i in at.info)
     assert any("면적이 다르면 같은 호실로 보지 않습니다" in i.value for i in at.info)
     assert at.button(key="reanalyze_1").label == "58.2㎡로 다시 분석"
     at.button(key="reanalyze_1").click().run()

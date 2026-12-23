@@ -330,9 +330,9 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     secs = []
     c = result.cohort
     if c is not None:
-        a = f"{c.industry}, {c.area_bin}㎡, {'지하' if c.underground else '지상'}으로 문을 연"
+        a = f"{c.industry}, {c.area_bin}㎡, {'지하로' if c.underground else '지상으로'} 문을 연"
         secs.append(Section("cohort", "같은 조건 업소의 실제 결과", (
-            f"{a} {c.n:,}곳 중 {c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (대상 업종 전체 {c.overall_rate_2y * 100:.1f}%).",
+            f"{a} {c.n:,}곳 중 {c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 {c.overall_rate_2y * 100:.1f}%).",
         )))
     r = result.risk
     if r is not None:

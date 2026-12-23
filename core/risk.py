@@ -63,10 +63,14 @@ def judge_divergence(user_grade: str, cell_grade: str | None, d: dict[str, float
     best = max(pool, key=lambda f: abs(pool[f])) if pool else None
     head = f"같은 조건 업소의 실제 폐업률은 {cell_rate * 100:.1f}%입니다. "
     if best is None or abs(pool[best]) < DIVERGENCE_MIN:
-        return Divergence(cell_grade, user_grade, None, head + FALLBACK + ".")
-    word = "높은" if up else "낮은"
+        ko = {"low": "낮음", "mid": "보통", "high": "높음"}
+        return Divergence(cell_grade, user_grade, None,
+                          head + f"같은 조건 가게들의 평균 등급은 {ko[cell_grade]}인데 이 자리는 {ko[user_grade]}입니다. "
+                          + FALLBACK + ".")
+    ko = {"low": "낮음", "mid": "보통", "high": "높음"}
     return Divergence(cell_grade, user_grade, best,
-                      head + f"등급이 더 {word} 것은 {_reason_phrase(best, q, gu, up, area_smaller)}이 반영됐기 때문입니다.")
+                      head + f"같은 조건 가게들의 평균 등급은 {ko[cell_grade]}인데 이 자리는 {ko[user_grade]}입니다. "
+                      f"차이는 주로 {_reason_phrase(best, q, gu, up, area_smaller)}에서 나옵니다.")
 
 
 def assess(z, meta: dict, cuts: dict, p: float, cell_grade: str | None, xbar,
