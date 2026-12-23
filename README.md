@@ -19,7 +19,7 @@
    - 상권(없으면 행정동)·업종의 점포당 한 달 추정 매출입니다. 서울시 상권분석서비스 공공데이터를 씁니다.
    - 영업 중 점포 기준이며 수익이 아닙니다.
 
-입력은 폼, 지도 클릭, 또는 **문장 한 줄**("후암로 79 1층 20평 일식집, 개인 가게")로 할 수 있습니다. 문장 입력은 Groq가 폼 칸만 채우고, 분석은 사용자가 확인한 뒤에 합니다.
+입력은 폼, 지도 클릭, 또는 **문장 한 줄**("가상로 12 1층 20평 일식집, 개인 가게")로 할 수 있습니다. 문장 입력은 Groq가 폼 칸만 채우고, 분석은 사용자가 확인한 뒤에 합니다.
 
 상호는 어디에도 표시하지 않습니다. 리포트 문장은 모두 템플릿이며 LLM이 쓰지 않습니다.
 
@@ -47,7 +47,7 @@ pip install -r requirements.txt
 
 ```bash
 python scripts/check_keys.py                                        # 카카오·Groq HTTP 상태 코드만
-python -m core.freeform --probe "후암로 79 1층 20평 일식집, 개인 가게"   # Groq 폼 채우기 결과
+python -m core.freeform --probe "가상로 12 1층 20평 일식집, 개인 가게"   # Groq 폼 채우기 결과
 python -m core.freeform --models                                    # 쓸 수 있는 Groq 모델 id
 ```
 
@@ -82,7 +82,7 @@ python -m core.cli report  --input-file query.json [--json] [--demo] [--tier mem
 python -m core.cli history --input-file query.json [--json]
 ```
 
-`query.json` 예: `{"address": "종로구 북촌로2길 14", "floor": 1, "area": 40, "industry": "일식", "franchise": false}`
+`query.json` 예: `{"address": "노원구 가상로 12", "floor": 1, "area": 40, "industry": "일식", "franchise": false}`
 
 종료 코드는 0 정상, 2 입력 오류, 3 주소 오류, 4 산출물 오류입니다. Claude Code 플러그인(`.claude-plugin/`)의 `site-report` skill이 이 CLI를 불러 결과를 전달합니다. MCP 서버는 설계만 했습니다.
 
