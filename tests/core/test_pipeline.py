@@ -256,3 +256,14 @@ def test_sklearn_version_mismatch_is_model_load_failed(art_env, monkeypatch, cap
     meta["sklearn_version"] = f"{major}.{minor}.99"
     (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
     assert "model_load_failed" not in artifacts.load_artifacts(d).errors
+
+
+def test_sales_lookup_exception_becomes_partial_error(art_env, monkeypatch):
+    from core import sales as sales_mod
+
+    def boom(*a, **k):
+        raise ValueError("corrupt")
+
+    monkeypatch.setattr(sales_mod, "lookup_area", boom)
+    r = run(Q, LOC)
+    assert r.sales.status == "error" and "sales_error" in r.errors and r.cohort is not None

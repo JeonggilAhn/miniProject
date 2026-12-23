@@ -12,7 +12,7 @@ from . import risk as risk_mod
 from . import sales as sales_mod
 from .artifacts import get_artifacts
 from .questions import build_questions
-from .types import (Location, Report, Section, SiteQuery, SiteResult, SpotHistory)
+from .types import (Location, Report, Sales, Section, SiteQuery, SiteResult, SpotHistory)
 
 log = logging.getLogger("core.pipeline")
 
@@ -65,10 +65,15 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         log.warning("history failed: %s", type(exc).__name__)
         errors.append("history_failed")
 
-    sales = sales_mod.lookup_area(art.sales, art.sales_trdar, art.trdar_map, loc.road_key,
-                                  loc.dong_code, loc.dong_name, query.industry)
-    if sales.status == "unmapped":
-        errors.append("sales_unmapped")
+    try:
+        sales = sales_mod.lookup_area(art.sales, art.sales_trdar, art.trdar_map, loc.road_key,
+                                      loc.dong_code, loc.dong_name, query.industry)
+        if sales.status == "unmapped":
+            errors.append("sales_unmapped")
+    except Exception as exc:
+        log.warning("sales failed: %s", type(exc).__name__)
+        sales = Sales("error", loc.dong_name, None, None)
+        errors.append("sales_error")
     return SiteResult(query, loc, cohort, risk, hist, questions, sales, tuple(errors), "member")
 
 
