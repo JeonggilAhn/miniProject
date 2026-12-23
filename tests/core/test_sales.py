@@ -37,3 +37,20 @@ def test_trdar_needs_five_stores():
         ts = pd.DataFrame([{"trdar_cd": "1", "trdar_name": "예시", "industry": "일식",
                             "monthly_sales_per_store": 2e7, "min_stores": n, "period": p}])
         assert S.lookup_area(dong, ts, tmap, "a", "1", "가동", "일식").unit == unit
+
+
+def test_trdar_peers_exclude_under_five_stores():
+    import pandas as pd
+    from core import sales as S
+    p = "2025Q3~2026Q2"
+    dong = pd.DataFrame([{"dong_code": "1", "dong_name": "가동", "industry": "일식",
+                          "monthly_sales_per_store": 3e7, "min_stores": 10, "period": p}])
+    tmap = pd.DataFrame([{"road_key": "a", "trdar_cd": "1", "trdar_name": "예시", "trdar_type": "발달상권"}])
+    ts = pd.DataFrame([
+        {"trdar_cd": "1", "trdar_name": "예시", "industry": "일식",
+         "monthly_sales_per_store": 2e7, "min_stores": 5, "period": p},
+        {"trdar_cd": "2", "trdar_name": "비공개", "industry": "일식",
+         "monthly_sales_per_store": 9e7, "min_stores": 4, "period": p},
+    ])
+    s = S.lookup_area(dong, ts, tmap, "a", "1", "가동", "일식")
+    assert s.seoul_n == 1 and s.seoul_rank == 1 and s.seoul_median == 2e7

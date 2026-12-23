@@ -55,7 +55,7 @@ def lookup_area(sales: pd.DataFrame | None, sales_trdar: pd.DataFrame | None, tr
         return dong
     value = float(value)
     peers = sales_trdar[(sales_trdar["industry"] == industry)
-                        & (sales_trdar["min_stores"] >= MIN_STORES)]["monthly_sales_per_store"].dropna()
+                        & (sales_trdar["min_stores"] >= FEW_STORES)]["monthly_sales_per_store"].dropna()
     median = float(peers.median()) if len(peers) else None
     rank = int((peers > value).sum()) + 1 if len(peers) else None
     return Sales("ok", dong.dong_name or dong_name, value, row["period"], int(row["min_stores"]), median, rank,
