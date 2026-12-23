@@ -7,10 +7,12 @@ exceptions.
 from __future__ import annotations
 
 import json
+import time
 import os
 import re
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import requests
 
@@ -27,6 +29,12 @@ PYEONG_TO_M2 = 3.3058
 
 _CTRL = re.compile("[\x00-\x1f\x7f-\x9f  ]")
 _SPACES = re.compile(r"\s+")
+# 12/23 security review: contact data is masked before the sentence leaves the machine.
+_PHONE = re.compile(r"(?<!\d)(?:01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}|0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4})(?!\d)")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+CONTACT_MASK = "[연락처]"
+_ADDR_CORE = re.compile(r"([가-힣0-9]+(?:대로|로|길|동|가|리))\s*(\d+(?:-\d+)?)")
+AREA_UNCERTAIN_NOTE = "면적을 확인하지 못했어요. 직접 입력해 주세요."
 
 SYSTEM_PROMPT = (
     "You extract form values from one Korean sentence about a planned shop location. "
@@ -82,7 +90,22 @@ def _clean_text(text) -> str:
         raise FreeformError("empty")
     if len(text) > MAX_TEXT:
         raise FreeformError("too_long")
-    return text
+    return _EMAIL.sub(CONTACT_MASK, _PHONE.sub(CONTACT_MASK, text))
+
+
+def _address_in_text(address: str, text: str) -> bool:
+    """Accept the address only if its road/lot core (e.g. '가상로 79') is literally in the sentence."""
+    m = _ADDR_CORE.findall(address)
+    if not m:
+        return False
+    squashed = _SPACES.sub("", text)
+    name, num = m[-1]
+    return (name + num) in squashed
+
+
+def _number_in_text(value: float, text: str) -> bool:
+    plain = text.replace(",", "")
+    return re.search(r"(?<![\d.])" + re.escape(_fmt(value)) + r"(?![\d])", plain) is not None
 
 
 def _with_particle(word: str) -> str:
@@ -104,8 +127,11 @@ def _fmt(value: float) -> str:
     return f"{value:g}"
 
 
-def to_fill(data) -> FormFill:
-    """Post-process untrusted Groq JSON into a validated FormFill. Pure."""
+def to_fill(data, text: str | None = None) -> FormFill:
+    """Post-process untrusted Groq JSON into a validated FormFill. Pure.
+
+    With `text` (the cleaned sentence), the address core and the area number must literally appear in it.
+    """
     if not isinstance(data, dict):
         data = {}
     notes: list[str] = []
@@ -113,6 +139,8 @@ def to_fill(data) -> FormFill:
     try:
         address = clean_address(data.get("address"))
     except InputError:
+        address = None
+    if address is not None and text is not None and not _address_in_text(address, text):
         address = None
 
     floor = None
@@ -128,6 +156,11 @@ def to_fill(data) -> FormFill:
     area = None
     value = _num(data.get("area_value"))
     unit = data.get("area_unit")
+    if value is not None and text is not None and not _number_in_text(value, text):
+        value, unit = None, None
+        area_mentioned = True
+    else:
+        area_mentioned = value is not None
     if value is not None and unit == "pyeong":
         try:
             area = check_area(round(value * PYEONG_TO_M2, 1))
@@ -154,8 +187,13 @@ def to_fill(data) -> FormFill:
     if franchise is True and data.get("franchise_by_brand") is True:
         notes.append("체인 이름이 있어 가맹점으로 봤어요.")
 
-    blanks = [name for name, v in (("주소", address), ("층", floor), ("면적", area),
+    area_uncertain = area is None and area_mentioned
+    if area_uncertain:
+        notes.append(AREA_UNCERTAIN_NOTE)
+    blanks = [name for name, v in (("주소", address), ("층", floor), ("면적", None if area_uncertain else area),
                                    ("업종", industry), ("가맹", franchise)) if v is None]
+    if area_uncertain and area is None:
+        blanks = [b for b in blanks if b != "면적"]
     if blanks:
         notes.append(f"문장에 없어 비워 둔 칸: {', '.join(blanks)}. 직접 골라 주세요.")
 
@@ -204,7 +242,7 @@ def parse_freeform(text: str, *, post=requests.post) -> FormFill:
         raise FreeformError("bad_response") from None
     if not isinstance(data, dict):
         raise FreeformError("bad_response")
-    return to_fill(data)
+    return to_fill(data, text)
 
 
 def _probe(text: str) -> int:
@@ -256,6 +294,77 @@ def _models(get=requests.get) -> int:
     return 0
 
 
+CASES_FILE = Path(__file__).resolve().parents[1] / "tests" / "core" / "freeform_cases.json"
+EVAL_FIELDS = ("address", "floor", "area", "industry", "franchise")
+
+
+def _field_match(name: str, expected, fill: FormFill | None) -> bool:
+    if fill is None:
+        return False
+    got = getattr(fill, name)
+    if name == "address":
+        if expected is None:
+            return got is None
+        return got is not None and _SPACES.sub("", expected) in _SPACES.sub("", got)
+    if name == "area" and expected is not None and got is not None:
+        return abs(got - expected) <= 0.15
+    return got == expected
+
+
+EVAL_PAUSE = 2.5  # seconds between eval calls (free-tier rate limit)
+
+
+def score_cases(cases: list[dict], *, post=requests.post, pause: float = 0.0, sleep=time.sleep) -> dict:
+    """Run the cases through parse_freeform. Returns counts only (never the sentences).
+
+    Failed calls are counted by error code so a rate limit is not mistaken for wrong answers.
+    A quota error is retried once after a longer pause.
+    """
+    hits = dict.fromkeys(EVAL_FIELDS, 0)
+    valid = 0
+    errors: dict[str, int] = {}
+    for i, case in enumerate(cases):
+        if i and pause:
+            sleep(pause)
+        fill = None
+        for attempt in range(2):
+            try:
+                fill = parse_freeform(case["text"], post=post)
+                valid += 1
+                break
+            except FreeformError as e:
+                if e.code == "quota" and attempt == 0 and pause:
+                    sleep(pause * 10)
+                    continue
+                errors[e.code] = errors.get(e.code, 0) + 1
+                break
+        for name in EVAL_FIELDS:
+            hits[name] += _field_match(name, case["expect"].get(name), fill)
+    n = len(cases)
+    return {"n": n, "valid": valid, "hits": hits, "errors": errors}
+
+
+def _eval(post=requests.post) -> int:
+    from .keyfile import load_runtime_keys
+
+    load_runtime_keys()
+    try:
+        cases = json.loads(CASES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("오류[freeform] cases_file")
+        return 1
+    res = score_cases(cases, post=post, pause=EVAL_PAUSE)
+    n = res["n"] or 1
+    for name in EVAL_FIELDS:
+        print(f"{name}: {res['hits'][name]}/{res['n']} ({res['hits'][name] / n * 100:.0f}%)")
+    print(f"schema-valid: {res['valid']}/{res['n']} ({res['valid'] / n * 100:.0f}%)")
+    if res["errors"]:
+        print("failed calls: " + ", ".join(f"{k} {v}" for k, v in sorted(res["errors"].items())))
+    if res["valid"] < res["n"]:
+        print("among answered: " + ", ".join(f"{k} {res['hits'][k]}/{res['valid']}" for k in EVAL_FIELDS))
+    return 0
+
+
 def main(argv=None) -> int:
     for stream in (sys.stdout, sys.stderr):  # Windows pipes default to cp949; keep Korean readable
         try:
@@ -267,7 +376,9 @@ def main(argv=None) -> int:
         return _probe(argv[1])
     if argv == ["--models"]:
         return _models()
-    print('사용법: python -m core.freeform --probe "<문장>" | --models')
+    if argv == ["--eval"]:
+        return _eval()
+    print('사용법: python -m core.freeform --probe "<문장>" | --models | --eval')
     return 2
 
 

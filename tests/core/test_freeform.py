@@ -6,7 +6,7 @@ import requests
 from core import freeform
 from core.freeform import FreeformError, FormFill, parse_freeform, to_fill
 
-SECRET_SENTENCE = "비밀문장 서울 종로구 북촌로2길 14 2층 20평 카페"
+SECRET_SENTENCE = "비밀문장 서울 가상구 가상로 12 2층 20평 카페"
 
 
 class Resp:
@@ -37,7 +37,7 @@ def key(monkeypatch):
 
 
 def test_pyeong_conversion():
-    f = to_fill({"address": "종로구 북촌로2길 14", "floor": 2, "area_value": 20, "area_unit": "pyeong",
+    f = to_fill({"address": "가상구 가상로 12", "floor": 2, "area_value": 20, "area_unit": "pyeong",
                  "industry": "카페", "industry_exact": True, "franchise": False})
     assert f.area == 66.1
     assert f.floor == 2 and f.industry == "카페" and f.franchise is False
@@ -72,7 +72,7 @@ def test_brand_franchise_note():
 
 
 def test_missing_note():
-    f = to_fill({"address": "종로구 북촌로2길 14", "industry": "한식", "franchise": False})
+    f = to_fill({"address": "가상구 가상로 12", "industry": "한식", "franchise": False})
     assert f.floor is None and f.area is None
     assert f.notes[-1] == "문장에 없어 비워 둔 칸: 층, 면적. 직접 골라 주세요."
 
@@ -102,7 +102,7 @@ def test_wrong_types():
 
 
 def test_parse_ok_and_request_shape():
-    content = json.dumps({"address": "종로구 북촌로2길 14", "floor": 2, "area_value": 20, "area_unit": "pyeong",
+    content = json.dumps({"address": "가상구 가상로 12", "floor": 2, "area_value": 20, "area_unit": "pyeong",
                           "industry": "카페", "franchise": None})
     calls = []
     f = parse_freeform(SECRET_SENTENCE, post=make_post(Resp(content=content), calls=calls))
@@ -190,3 +190,102 @@ def test_models_lists_ids_only(monkeypatch, capsys):
     assert freeform._models(get=lambda *a, **k: R()) == 0
     out = capsys.readouterr().out
     assert out.split() == ["a-model", "b-model"] and "k-secret" not in out
+
+
+# ---- 12/23 review: masking, grounding, area note, eval scorer ----
+def _ok(data):
+    return Resp(200, json.dumps(data, ensure_ascii=False))
+
+
+def test_phone_and_email_masked_before_sending():
+    for raw in ("010-1234-5678", "010 1234 5678", "010.1234.5678", "01012345678", "02-123-4567", "031 123 4567"):
+        calls = []
+        parse_freeform(f"가상로 12 1층 {raw} 카페", post=make_post(_ok({"address": "가상로 12"}), calls=calls))
+        sent = calls[0][1]["json"]["messages"][1]["content"]
+        assert "[연락처]" in sent and raw not in sent
+    calls = []
+    parse_freeform("a.b@example.com 가상로 12", post=make_post(_ok({}), calls=calls))
+    assert "@" not in calls[0][1]["json"]["messages"][1]["content"]
+    calls = []
+    parse_freeform("가상로 12 1층 20평 카페", post=make_post(_ok({}), calls=calls))
+    assert calls[0][1]["json"]["messages"][1]["content"] == "가상로 12 1층 20평 카페"  # nothing to mask
+
+
+def test_address_must_appear_in_text():
+    data = {"address": "가상구 가상로 12", "industry": "카페"}
+    assert parse_freeform("가상로 12 카페", post=make_post(_ok(data))).address == "가상구 가상로 12"
+    assert parse_freeform("가상로12 카페", post=make_post(_ok(data))).address == "가상구 가상로 12"
+    assert parse_freeform("예시길 5 카페", post=make_post(_ok(data))).address is None  # invented
+    assert parse_freeform("가상로 99 카페", post=make_post(_ok(data))).address is None  # other number
+    lot = {"address": "가상구 샘플동 123-4"}
+    assert parse_freeform("샘플동 123-4 1층", post=make_post(_ok(lot))).address == "가상구 샘플동 123-4"
+    assert parse_freeform("샘플동 123 1층", post=make_post(_ok(lot))).address is None
+
+
+def test_area_number_must_appear_and_note():
+    ok = {"area_value": 20, "area_unit": "pyeong"}
+    f = parse_freeform("가상로 12 20평", post=make_post(_ok(ok)))
+    assert f.area == 66.1 and "면적을 확인하지 못했어요. 직접 입력해 주세요." not in f.notes
+    f = parse_freeform("가상로 12 넓은 편", post=make_post(_ok(ok)))  # invented number
+    assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." in f.notes
+    assert not any(n.startswith("문장에 없어 비워 둔 칸") and "면적" in n for n in f.notes)
+    f = parse_freeform("가상로 12 5000㎡", post=make_post(_ok({"area_value": 5000, "area_unit": "m2"})))
+    assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." in f.notes  # out of range
+    f = parse_freeform("가상로 12 30 정도", post=make_post(_ok({"area_value": 30, "area_unit": None})))
+    assert f.area is None and "면적을 확인하지 못했어요. 직접 입력해 주세요." in f.notes  # unit missing
+    f = parse_freeform("가상로 12 카페", post=make_post(_ok({})))  # never mentioned: plain blank note
+    assert "면적을 확인하지 못했어요. 직접 입력해 주세요." not in f.notes
+    assert any("비워 둔 칸" in n and "면적" in n for n in f.notes)
+
+
+def test_score_cases_with_fake_post():
+    cases = [
+        {"text": "가상로 12 1층 20평 카페", "expect": {"address": "가상로 12", "floor": 1, "area": 66.1,
+                                                      "industry": "카페", "franchise": None}},
+        {"text": "예시길 3 2층 30㎡ 한식", "expect": {"address": "예시길 3", "floor": 2, "area": 30.0,
+                                                    "industry": "한식", "franchise": False}},
+        {"text": "x", "expect": {"address": None, "floor": None, "area": None, "industry": None, "franchise": None}},
+    ]
+    answers = iter([
+        {"address": "가상구 가상로 12", "floor": 1, "area_value": 20, "area_unit": "pyeong", "industry": "카페"},
+        {"address": "예시길 3", "floor": 1, "area_value": 30, "area_unit": "m2", "industry": "한식", "franchise": False},
+        None,
+    ])
+
+    def post(url, **kw):
+        a = next(answers)
+        return Resp(500) if a is None else _ok(a)
+    res = freeform.score_cases(cases, post=post)
+    assert res["n"] == 3 and res["valid"] == 2
+    assert res["hits"] == {"address": 2, "floor": 1, "area": 2, "industry": 2, "franchise": 2}
+
+
+def test_cases_file_shape_and_fictional():
+    import pathlib
+    cases = json.loads(pathlib.Path(freeform.CASES_FILE).read_text(encoding="utf-8"))
+    assert len(cases) == 20
+    for c in cases:
+        assert set(c["expect"]) == set(freeform.EVAL_FIELDS)
+        assert any(w in c["text"] for w in ("가상로", "예시길", "샘플대로"))
+
+
+def test_score_cases_counts_failures_by_code_and_retries_quota(monkeypatch):
+    from core import freeform as ff
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-not-a-key")
+    calls = {"n": 0}
+
+    class Resp:
+        status_code = 429
+
+        def json(self):
+            return {}
+
+    def post(*a, **k):
+        calls["n"] += 1
+        return Resp()
+
+    cases = [{"text": "가상로 12 1층 카페", "expect": {"address": "가상로 12"}}]
+    res = ff.score_cases(cases, post=post, pause=0.01, sleep=lambda s: None)
+    assert res["valid"] == 0 and res["errors"] == {"quota": 1}
+    assert calls["n"] == 2  # one retry after a quota error

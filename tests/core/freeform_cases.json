@@ -1,0 +1,202 @@
+[
+ {
+  "text": "가상로 12 1층 20평 한식당 차리려고요 개인 가게예요",
+  "expect": {
+   "address": "가상로 12",
+   "floor": 1,
+   "area": 66.1,
+   "industry": "한식",
+   "franchise": false
+  }
+ },
+ {
+  "text": "예시길 7 2층 49.5㎡ 카페 프랜차이즈로 낼 거예요",
+  "expect": {
+   "address": "예시길 7",
+   "floor": 2,
+   "area": 49.5,
+   "industry": "카페",
+   "franchise": true
+  }
+ },
+ {
+  "text": "샘플대로 100 지하 1층 15평 호프집 개인",
+  "expect": {
+   "address": "샘플대로 100",
+   "floor": -1,
+   "area": 49.6,
+   "industry": "호프·치킨",
+   "franchise": false
+  }
+ },
+ {
+  "text": "가상로 3-1 반지하 10평 분식집 생각 중",
+  "expect": {
+   "address": "가상로 3-1",
+   "floor": -1,
+   "area": 33.1,
+   "industry": "분식",
+   "franchise": null
+  }
+ },
+ {
+  "text": "예시길 55 15층 80㎡ 일식 오마카세 개인 가게",
+  "expect": {
+   "address": "예시길 55",
+   "floor": 15,
+   "area": 80.0,
+   "industry": "일식",
+   "franchise": false
+  }
+ },
+ {
+  "text": "샘플대로 8 지하 2층 30평 중국집 프랜차이즈",
+  "expect": {
+   "address": "샘플대로 8",
+   "floor": -2,
+   "area": 99.2,
+   "industry": "중국식",
+   "franchise": true
+  }
+ },
+ {
+  "text": "가상로 21 3층 25평 피자집 가맹으로 할래요",
+  "expect": {
+   "address": "가상로 21",
+   "floor": 3,
+   "area": 82.6,
+   "industry": "경양식",
+   "franchise": true
+  }
+ },
+ {
+  "text": "예시길 9 1층 18평 돈가스집 개인 운영",
+  "expect": {
+   "address": "예시길 9",
+   "floor": 1,
+   "area": 59.5,
+   "industry": "경양식",
+   "franchise": false
+  }
+ },
+ {
+  "text": "샘플대로 31 1층 12평 라멘집 하고 싶어요",
+  "expect": {
+   "address": "샘플대로 31",
+   "floor": 1,
+   "area": 39.7,
+   "industry": "일식",
+   "franchise": null
+  }
+ },
+ {
+  "text": "가상로 44 2층 40㎡ 마라탕집 개인",
+  "expect": {
+   "address": "가상로 44",
+   "floor": 2,
+   "area": 40.0,
+   "industry": "중국식",
+   "franchise": false
+  }
+ },
+ {
+  "text": "예시길 18 1층 22평 치킨집 프랜차이즈",
+  "expect": {
+   "address": "예시길 18",
+   "floor": 1,
+   "area": 72.7,
+   "industry": "호프·치킨",
+   "franchise": true
+  }
+ },
+ {
+  "text": "샘플대로 5 1층 카페 개인 가게 면적은 아직 몰라요",
+  "expect": {
+   "address": "샘플대로 5",
+   "floor": 1,
+   "area": null,
+   "industry": "카페",
+   "franchise": false
+  }
+ },
+ {
+  "text": "가상로 70 2층 한식 30평 층수 말고 다른 건 다 정했어요",
+  "expect": {
+   "address": "가상로 70",
+   "floor": 2,
+   "area": 99.2,
+   "industry": "한식",
+   "franchise": null
+  }
+ },
+ {
+  "text": "예시길 2 20평 분식 개인",
+  "expect": {
+   "address": "예시길 2",
+   "floor": null,
+   "area": 66.1,
+   "industry": "분식",
+   "franchise": false
+  }
+ },
+ {
+  "text": "샘플대로 60 1층 17평 카페 스타벅스처럼 체인으로",
+  "expect": {
+   "address": "샘플대로 60",
+   "floor": 1,
+   "area": 56.2,
+   "industry": "카페",
+   "franchise": true
+  }
+ },
+ {
+  "text": "가상로 15 1층 35㎡ 중식당 연락처 010-1234-5678",
+  "expect": {
+   "address": "가상로 15",
+   "floor": 1,
+   "area": 35.0,
+   "industry": "중국식",
+   "franchise": null
+  }
+ },
+ {
+  "text": "예시길 40 4층 100㎡ 햄버거 가게 개인 운영",
+  "expect": {
+   "address": "예시길 40",
+   "floor": 4,
+   "area": 100.0,
+   "industry": "경양식",
+   "franchise": false
+  }
+ },
+ {
+  "text": "샘플대로 77 지하 1층 8평 초밥집 개인",
+  "expect": {
+   "address": "샘플대로 77",
+   "floor": -1,
+   "area": 26.4,
+   "industry": "일식",
+   "franchise": false
+  }
+ },
+ {
+  "text": "가상로 9 1층 28평 베이커리 카페 프랜차이즈 아님",
+  "expect": {
+   "address": "가상로 9",
+   "floor": 1,
+   "area": 92.6,
+   "industry": "카페",
+   "franchise": false
+  }
+ },
+ {
+  "text": "예시길 33 2층 45㎡ 맥주집 이메일 sample@example.com",
+  "expect": {
+   "address": "예시길 33",
+   "floor": 2,
+   "area": 45.0,
+   "industry": "호프·치킨",
+   "franchise": null
+  }
+ }
+]

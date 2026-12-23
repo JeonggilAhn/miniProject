@@ -136,3 +136,30 @@ def test_default_question_not_added():
     for level in ("spot", "floor", "building", "none"):
         assert 8 not in rules(H(level=level, n=0))
     assert rules(H(level="none", n=1)) == [6]
+
+
+def test_open_overlapping_closed_lowers_to_floor():
+    h = j([([1], 30.0, "한식", D(2016, 1, 1), D(2019, 1, 1)), ([1], 31.0, "분식", D(2018, 6, 1), None)])
+    assert h.level == "floor"
+
+
+def test_two_open_lower_to_floor_and_list():
+    h = j([([1], 30.0, "한식", D(2016, 1, 1), None), ([1], 31.0, "분식", D(2018, 6, 1), None)])
+    assert h.level == "floor" and h.n_open == 2 and len(h.open_businesses) == 2
+
+
+def test_latest_close_is_previous_business():
+    # A 2016~2022 (opens first, closes last), B 2018~2019 -> A is the previous business
+    h = j([([1], 30.0, "카페", D(2016, 1, 1), D(2022, 1, 1)), ([1], 30.0, "한식", D(2022, 2, 1), D(2022, 12, 1))])
+    assert h.level == "spot"
+    h2 = SpotHistory("spot", 2, 5.0, 40.0, 2016, False, (
+        __import__("core.types", fromlist=["x"]).HistoryEntry("업소 A", "카페", "2016-01", "2022-01", 72.0),
+        __import__("core.types", fromlist=["x"]).HistoryEntry("업소 B", "한식", "2018-01", "2019-01", 12.0)))
+    assert any(q.rule == 3 for q in build_questions(h2, "카페"))
+    assert not any(q.rule == 3 for q in build_questions(h2, "한식"))
+
+
+def test_question7_scope_words():
+    h = SpotHistory("floor", 2, 5.0, 40.0, 2016, False, ())
+    q7 = [q for q in build_questions(h, "카페") if q.rule == 7]
+    assert q7 and "임대 조건, 건물 문제 등" in q7[0].text

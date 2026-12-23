@@ -22,7 +22,9 @@ def build_questions(h: SpotHistory, industry: Industry) -> tuple[Question, ...]:
         out.append(Question(2, f"이 호실에서 닫은 업소의 평균 영업 기간({h.mean_months:.1f}개월)이 "
                                f"서울에서 닫은 같은 업종 업소 평균({h.baseline_months:.1f}개월)보다 짧습니다. "
                                "계약 기간과 중도 해지 조건을 확인하세요."))
-    if spot and h.entries and h.entries[-1].industry == industry:
+    # 12/23: 직전 업소 = 폐업일이 가장 늦은 업소(개업일 순 마지막이 아님)
+    last = max(reversed(h.entries), key=lambda e: e.close_ym) if h.entries else None
+    if spot and last is not None and last.industry == industry:
         out.append(Question(3, f"직전 업소도 같은 업종({industry})이었습니다. 남은 설비와 권리금 조건을 확인하세요."))
     if h.has_open_business:
         if spot:
@@ -35,7 +37,7 @@ def build_questions(h: SpotHistory, industry: Industry) -> tuple[Question, ...]:
     if not spot and h.level in ("floor", "building") and h.n_closed >= 2:
         where = "같은 층" if h.level == "floor" else "같은 건물"
         out.append(Question(7, f"{where}에서 업소 {h.n_closed}곳이 문을 닫았습니다. 그 가운데 계약하려는 "
-                               "호실에 있던 가게가 있는지, 있다면 왜 나갔는지 중개사에게 확인하세요."))
+                               "호실에 있던 가게가 있는지, 있다면 왜 나갔는지(임대 조건, 건물 문제 등) 중개사에게 확인하세요."))
     if not out and h.level in ("spot", "floor", "building") and h.n_closed >= 1:
         unit = {"spot": "이 호실", "floor": "같은 층", "building": "같은 건물"}[h.level]
         out.append(Question(8, f"{unit}에서 업소 {h.n_closed}곳이 문을 닫았습니다. "

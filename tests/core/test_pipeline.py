@@ -43,11 +43,14 @@ def test_run_dummy(art_env):
     assert r.sales.status == "ok" and r.sales.dong_name == "상계1동"
 
 
+LOC_NO_TRDAR = Location("노원구|상계로|99-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")  # 상권 밖
+
+
 def test_sales_statuses(art_env):
     q = SiteQuery("x", 1, 30.0, "중국식", False, "member")
-    assert run(q, LOC).sales.status == "too_few"
-    assert run(Q, Location(LOC.road_key, LOC.jibun_key, "노원구", None, None)).sales.status == "unmapped"
-    assert run(Q, Location(LOC.road_key, LOC.jibun_key, "노원구", "99999999", None)).sales.status == "no_sales"
+    assert run(q, LOC_NO_TRDAR).sales.status == "too_few"
+    assert run(Q, Location(LOC_NO_TRDAR.road_key, LOC.jibun_key, "노원구", None, None)).sales.status == "unmapped"
+    assert run(Q, Location(LOC_NO_TRDAR.road_key, LOC.jibun_key, "노원구", "99999999", None)).sales.status == "no_sales"
 
 
 def test_apply_tier_guest_hides_and_numbers_same(art_env):
@@ -164,8 +167,8 @@ def test_model_failure_partial(art_env, tmp_path, monkeypatch):
 
 def test_sales_failure_partial(art_env, tmp_path, monkeypatch):
     _broken_copy(art_env, tmp_path, monkeypatch, "sales_dong.parquet", remove=True)
-    r = run(Q, LOC)
-    assert r.sales.status == "error" and r.risk is not None
+    r = run(Q, LOC_NO_TRDAR)
+    assert r.sales.status == "error" and r.risk is not None and "sales_load_failed" in r.errors
 
 
 @pytest.mark.parametrize("victim", ["spots.parquet", "cohort_table.parquet"])
@@ -228,3 +231,28 @@ def test_sales_seoul_compare_and_few_stores():
     assert few.status == "ok" and few.n_stores == 4
     assert seoul_compare(few, "일식").endswith("하위 33%입니다.")  # lowest of 3
     assert sm.lookup(df, "d", "라", "일식").status == "too_few"
+
+
+def test_trdar_unavailable_in_errors(art_env, tmp_path, monkeypatch):
+    _broken_copy(art_env, tmp_path, monkeypatch, "sales_trdar.parquet", remove=True)
+    r = run(Q, LOC)
+    assert "trdar_unavailable" in r.errors and r.sales.unit == "dong" and r.risk is not None
+
+
+def test_sklearn_version_mismatch_is_model_load_failed(art_env, monkeypatch, caplog):
+    import json
+    import sklearn
+    d = art_env
+    meta = json.loads((d / "model_meta.json").read_text(encoding="utf-8"))
+    major, minor = sklearn.__version__.split(".")[:2]
+    meta["sklearn_version"] = f"{major}.{int(minor) + 1}.0"
+    (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    artifacts._cached.cache_clear()
+    with caplog.at_level("WARNING"):
+        a = artifacts.load_artifacts(d)
+    assert "model_load_failed" in a.errors and a.model is None
+    assert meta["sklearn_version"] in caplog.text and sklearn.__version__ in caplog.text
+    # patch version difference only is fine
+    meta["sklearn_version"] = f"{major}.{minor}.99"
+    (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    assert "model_load_failed" not in artifacts.load_artifacts(d).errors

@@ -175,7 +175,7 @@ def test_open_industry_only_for_single_open_spot():
 # ---- 12/22 floor judgement supplement ---------------------------------------
 
 def test_floor_when_area_mismatch_not_building():
-    # 후암로 case: floor 1 candidates exist but none near 30 sqm -> floor, not building
+    # spot-miss case: floor 1 candidates exist but none near 30 sqm -> floor, not building
     d = df([([1], 58.18, "중국식", D(2015, 1, 1), None), ([1], 40.0, "한식", D(2000, 1, 1), D(2010, 1, 1)),
             ([2], 30.0, "한식", D(1988, 6, 1), D(2023, 4, 1))],
            {0: ("matched", 3, 2, "1to3y")})
@@ -247,7 +247,7 @@ def test_floor_question1_not_asked():
 
 
 def test_building_sole_open_license_fills_fields():
-    # 북촌로2길 14 case: the building's only record is one open license without floor info
+    # sole-license case: the building's only record is one open license without floor info
     h = jd(df([([], 81.2, "일식", D(1997, 9, 23), None)], {0: ("matched", 5, 4, "ge3y")}))
     assert h.level == "building" and h.operator_scope == "building"
     assert h.n_operator_changes == 5 and h.n_operator_changes_sure == 4 and h.open_industry == "일식"

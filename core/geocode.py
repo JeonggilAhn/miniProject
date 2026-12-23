@@ -180,7 +180,7 @@ def geocode_point(lat: float, lng: float) -> tuple[Location, str]:
     return loc, display
 
 
-_FALLBACK_CODES = ("error", "timeout", "quota", "no_key")
+_FALLBACK_CODES = ("error", "timeout", "quota", "no_key", "auth")
 
 
 def geocode(address: str) -> Location:
@@ -200,7 +200,7 @@ _TAIL = re.compile(r"\s*[(,].*$")
 
 
 def trim_address_tail(query: str) -> str:
-    """Drop a trailing '(dong, building)' or ', 101호' part, e.g. '북촌로2길 14, 1층 (가회동)' -> '북촌로2길 14'."""
+    """Drop a trailing '(dong, building)' or ', 101호' part, e.g. '가상로 12, 1층 (샘플동)' -> '가상로 12'."""
     return _TAIL.sub("", query).strip()
 
 

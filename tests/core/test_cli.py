@@ -142,7 +142,7 @@ def test_fallback_on_no_key(tmp_path, monkeypatch):
     assert geo_mod.geocode(ADDR) == LOC
 
 
-@pytest.mark.parametrize("code", ["not_found", "outside_seoul", "auth"])
+@pytest.mark.parametrize("code", ["not_found", "outside_seoul"])
 def test_no_fallback_for_definitive_errors(tmp_path, monkeypatch, code):
     monkeypatch.setenv("SITE_DATA_DIR", str(tmp_path))
     demo_cache.save(ADDR, LOC)
@@ -187,3 +187,13 @@ def test_demo_cache_rejects_bad_values(tmp_path, monkeypatch):
     assert not demo_cache._valid({"gu": "부산진구x", "lat": 37.65, "lng": 127.07})
     assert not demo_cache._valid({"gu": "노원구", "lat": 35.1, "lng": 129.0})
     assert not demo_cache._valid({"gu": "노원구", "road_key": 5})
+
+
+def test_fallback_on_auth(tmp_path, monkeypatch):
+    monkeypatch.setenv("SITE_DATA_DIR", str(tmp_path))
+    demo_cache.save(ADDR, LOC)
+
+    def live(addr):
+        raise GeocodeError("auth")
+    monkeypatch.setattr(geo_mod, "geocode_live", live)
+    assert geo_mod.geocode(ADDR) == LOC

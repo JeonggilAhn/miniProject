@@ -51,7 +51,7 @@ def lookup_area(sales: pd.DataFrame | None, sales_trdar: pd.DataFrame | None, tr
         return dong
     row = sub.iloc[0]
     value = row["monthly_sales_per_store"]
-    if int(row["min_stores"]) < MIN_STORES or value is None or pd.isna(value):
+    if int(row["min_stores"]) < FEW_STORES or value is None or pd.isna(value):  # 12/23: 상권은 5곳 이상만
         return dong
     value = float(value)
     peers = sales_trdar[(sales_trdar["industry"] == industry)

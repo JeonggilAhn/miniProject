@@ -5,10 +5,10 @@ geo = importlib.import_module("core.geocode")
 
 def test_trim_address_tail():
     f = geo.trim_address_tail
-    assert f("서초구 효령로72길 42, 1층 (서초동)") == "서초구 효령로72길 42"
+    assert f("가상구 예시길 42, 1층 (예시동)") == "가상구 예시길 42"
     assert f("마포구 와우산로29가길 54-13, 1층 101호 (서교동)") == "마포구 와우산로29가길 54-13"
-    assert f("종로구 북촌로2길 14 (가회동, 어떤빌딩)") == "종로구 북촌로2길 14"
-    assert f("종로구 북촌로2길 14") == "종로구 북촌로2길 14"
+    assert f("가상구 가상로 12 (샘플동, 어떤빌딩)") == "가상구 가상로 12"
+    assert f("가상구 가상로 12") == "가상구 가상로 12"
 
 
 def test_not_found_retries_once_with_trimmed_query(monkeypatch):

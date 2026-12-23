@@ -110,10 +110,14 @@ def _rec(row) -> dict:
     }
 
 
-def _overlap(closed: list[dict]) -> bool:
-    for i, a in enumerate(closed):
-        for b in closed[i + 1:]:
-            if a["open"] < b["close"] and b["open"] < a["close"]:
+def _overlap(recs: list[dict], today: date | None = None) -> bool:
+    """Any two records overlap in time. Open businesses end today (12/23: includes 2+ open)."""
+    today = today or date.today()
+    spans = [(r["open"], r["close"] if (not r["is_open"] and r["close"]) else today)
+             for r in recs if r["open"] and (r["is_open"] or r["close"])]
+    for i, (ao, ac) in enumerate(spans):
+        for bo, bc in spans[i + 1:]:
+            if ao < bc and bo < ac:
                 return True
     return False
 
@@ -179,8 +183,7 @@ def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: 
         unknown = [r for r in cands if r["area"] is None]
         # rule 2: only area-matched go to the unit; rule 3: overlap lowers to floor level.
         # 12/22: same-floor candidates never fall to building, even if no area matches.
-        closed_m = [r for r in matched if not r["is_open"] and r["close"]]
-        if matched and not _overlap(closed_m):
+        if matched and not _overlap(matched):
             return _summarize("spot", matched, baseline_months)
         return _summarize("floor", cands, baseline_months)
     # building level: same building, any floor

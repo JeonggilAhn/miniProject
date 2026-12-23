@@ -23,4 +23,17 @@ def test_lookup_area_prefers_trdar_and_falls_back_to_dong():
 
 def test_trdar_sales_lines_have_seoul_note():
     from core.pipeline import SALES_SEOUL_NOTE
-    assert "나누는 가게 수" in SALES_SEOUL_NOTE and "크게 다를 수" in SALES_SEOUL_NOTE
+    assert "카드 매출이 잡힌 가게 수" in SALES_SEOUL_NOTE and "2배 넘게" in SALES_SEOUL_NOTE
+
+
+def test_trdar_needs_five_stores():
+    import pandas as pd
+    from core import sales as S
+    p = "2025Q3~2026Q2"
+    dong = pd.DataFrame([{"dong_code": "1", "dong_name": "가동", "industry": "일식",
+                          "monthly_sales_per_store": 3e7, "min_stores": 10, "period": p}])
+    tmap = pd.DataFrame([{"road_key": "a", "trdar_cd": "1", "trdar_name": "예시", "trdar_type": "발달상권"}])
+    for n, unit in ((4, "dong"), (5, "trdar")):
+        ts = pd.DataFrame([{"trdar_cd": "1", "trdar_name": "예시", "industry": "일식",
+                            "monthly_sales_per_store": 2e7, "min_stores": n, "period": p}])
+        assert S.lookup_area(dong, ts, tmap, "a", "1", "가동", "일식").unit == unit
