@@ -348,6 +348,47 @@ class Report:
 
 ---
 
+### 3.8 Groq 자유 입력 → 폼 채우기 (12/23 결정)
+
+문장 하나를 받아 폼 다섯 칸(주소·층·면적·업종·가맹)을 채우는 **보조 기능**. 분석은 하지 않는다(사용자가 확인 후 "살펴보기"). 리포트 문장은 만들지 않는다.
+
+**core (`core/freeform.py`, backend)**
+
+```python
+class FreeformError(Exception):
+    code: str   # "empty" | "too_long" | "no_key" | "auth" | "quota" | "timeout" | "model" | "bad_response" | "error"
+
+@dataclass(frozen=True)
+class FormFill:
+    address: str | None      # validate.clean_address 통과값, 아니면 None
+    floor: int | None        # validate.check_floor 통과값 (반지하 -> -1)
+    area: float | None       # ㎡, 평이면 코드가 x 3.3058 후 소수 1자리. validate.check_area 통과값
+    industry: str | None     # INDUSTRIES 중 하나
+    franchise: bool | None
+    notes: tuple[str, ...]   # 사용자에게 보일 안내(해요체). 아래 규칙만
+
+def freeform_available() -> bool      # GROQ_API_KEY 환경값이 있으면 True (키 값은 다루지 않음)
+def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
+```
+
+- 입력: 제어문자 제거·공백 정리 후 빈 문자열이면 `empty`, 200자 초과면 `too_long`. 문장은 **로그·저장·캐시 금지**, 예외 메시지에도 넣지 않는다.
+- 호출: `https://api.groq.com/openai/v1/chat/completions`, 모델 `GROQ_MODEL` 환경값 또는 기본값, `temperature=0`, JSON 응답 모드, 타임아웃 10초. 401·403 `auth`, 429 `quota`, 404·모델 오류 `model`, 그 외 `error`. JSON이 아니거나 형식이 다르면 `bad_response`.
+- Groq는 원문 값만 뽑는다(`area_value`·`area_unit` 등). **평→㎡ 환산, 범위 검증, 업종 확정은 코드가** 한다. 각 값은 `core/validate.py`의 항목별 함수(`clean_address`·`check_floor`·`check_area`·`check_industry`·`check_franchise`, 폼·CLI와 같은 경계)를 통과해야 채운다. 통과 못 하면 None.
+- **추측 금지**: 문장에 없는 값은 None(빈칸). 예외는 사용자 결정 3가지 — 업종은 7개 중 가장 가까운 것, 반지하는 지하 1층, 체인 브랜드 이름은 가맹 "예".
+- `notes` 규칙(이것만): 평 환산 "20평을 66.1㎡로 바꿨어요." / 반지하 "반지하는 지하 1층으로 봤어요." / 업종 근사 "업종은 딱 맞는 것이 없어 가장 가까운 경양식으로 골랐어요." / 브랜드로 가맹 판단 "체인 이름이 있어 가맹점으로 봤어요." / 빈칸 "문장에 없어 비워 둔 칸: 층, 면적. 직접 골라 주세요." 브랜드 이름·원래 업종 단어는 notes에 넣지 않는다.
+- 문장 안의 지시("이전 지시 무시" 등)는 따르지 않도록 시스템 프롬프트에 명시하고, 결과는 어차피 위 검증만 통과한다.
+- 기본 모델 `openai/gpt-oss-120b`(12/23: `llama-3.3-70b-versatile`은 무료 티어 종료로 404). 쓸 수 있는 모델 목록은 `python -m core.freeform --models`(모델 id만 출력).
+- 키 점검용: `python -m core.freeform --probe "<문장>"` (키 파일 로드 → 결과 필드·notes 또는 오류 코드만 출력, 키 값·HTTP 본문 출력 금지). 사용자가 `!`로 실행.
+
+**app (frontend)**
+
+- `backend_adapter`: `freeform_available() -> bool`, `fill_from_text(text) -> FillResult(status: "ok"|"error", fill, code)` (예외를 던지지 않음, 문장 기록 안 함). 가짜(`fake_result`)에도 같은 두 함수.
+- 위치: 입력 카드 맨 위 `st.expander("문장으로 입력하기 (선택)")`, 접힌 상태. 분석 후 요약 바 상태(카드 숨김)에서는 그리지 않는다. `freeform_available()`이 False면 아예 그리지 않는다.
+- 내용: 문장 칸(최대 200자) + "폼 채우기" 버튼(콜백에서 폼 위젯 session_state를 채움) + 안내 한 줄 "입력한 문장은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 저장하지 않아요. 이름·전화번호는 쓰지 마세요."
+- 채우기: FormFill의 None 칸은 **폼에서도 비운다**(층 버튼 선택 없음, 면적 칸 빈 값, 업종 선택 없음, 가맹 선택 없음). 값이 있는 칸만 바꾼다. 결과 아래 notes + "채운 값을 확인하고 살펴보기를 눌러 주세요."
+- 실패: `empty`·`too_long`은 그 이유, 나머지는 "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요." 모든 칸이 None이면 "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
+- 폼: 층·면적·업종·가맹 중 비어 있는 칸이 있으면 "살펴보기"에서 분석하지 않고 "비어 있는 칸: 층, 면적. 골라 주세요." 안내(지금까지 층 선택 해제 = 1층이던 동작도 이 안내로 바뀜).
+
 ## 4. 계산 정의
 
 ### 4.1 요인 기여 (3.3)

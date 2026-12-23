@@ -19,11 +19,7 @@ def _number(value, field: str, code: str) -> float:
     return value
 
 
-def validate_input(raw: dict) -> SiteQuery:
-    if not isinstance(raw, dict):
-        raise InputError("bad_input", "raw")
-
-    address = raw.get("address")
+def clean_address(address) -> str:
     if not isinstance(address, str):
         raise InputError("address_empty", "address")
     address = _CTRL.sub("", _WS.sub(" ", address)).strip()
@@ -31,26 +27,46 @@ def validate_input(raw: dict) -> SiteQuery:
         raise InputError("address_empty", "address")
     if len(address) > 100:
         raise InputError("address_too_long", "address")
+    return address
 
-    floor = _number(raw.get("floor"), "floor", "floor_out_of_range")
+
+def check_floor(value) -> int:
+    floor = _number(value, "floor", "floor_out_of_range")
     if floor != int(floor) or int(floor) == 0 or not -3 <= floor <= 20:
         raise InputError("floor_out_of_range", "floor")
+    return int(floor)
 
-    area = _number(raw.get("area"), "area", "area_out_of_range")
+
+def check_area(value) -> float:
+    area = _number(value, "area", "area_out_of_range")
     if not 5 <= area <= 1000:
         raise InputError("area_out_of_range", "area")
+    return area
 
-    industry = raw.get("industry")
+
+def check_industry(industry) -> str:
     if not isinstance(industry, str) or industry not in INDUSTRIES:
         raise InputError("unknown_industry", "industry")
+    return industry
 
-    franchise = raw.get("franchise")
+
+def check_franchise(franchise) -> bool:
     if not isinstance(franchise, bool):
         raise InputError("bad_franchise", "franchise")
+    return franchise
 
+
+def validate_input(raw: dict) -> SiteQuery:
+    """Per-field checks above are also used one by one for Groq form-fill values (core/freeform.py)."""
+    if not isinstance(raw, dict):
+        raise InputError("bad_input", "raw")
+    address = clean_address(raw.get("address"))
+    floor = check_floor(raw.get("floor"))
+    area = check_area(raw.get("area"))
+    industry = check_industry(raw.get("industry"))
+    franchise = check_franchise(raw.get("franchise"))
     tier = raw.get("tier", "guest")
     if not isinstance(tier, str) or tier not in TIERS:
         raise InputError("bad_tier", "tier")
-
-    return SiteQuery(address=address, floor=int(floor), area=area, industry=industry,
+    return SiteQuery(address=address, floor=floor, area=area, industry=industry,
                      franchise=franchise, tier=tier)

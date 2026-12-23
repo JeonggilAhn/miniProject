@@ -224,12 +224,79 @@ def render_input_card(collapsed: bool) -> dict | None:
     지도는 주소 칸보다 먼저 그려야 클릭 결과를 칸에 채울 수 있다. 숨긴 동안에는 지도를 부르지 않는다.
     """
     with st.container(key="inputcard_hidden" if collapsed else "inputcard"):
+        if not collapsed:
+            render_freeform()
         if _map_usable():
             if st.toggle("지도에서 위치 고르기", key="map_on") and not collapsed:
                 render_map_picker()
         elif not collapsed:
             render_map_picker()  # 지도를 쓸 수 없다는 안내 문구만 나온다
         return render_form()
+
+
+FF_NOTICE = ("입력한 문장은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 저장하지 않아요. "
+             "이름·전화번호는 쓰지 마세요.")
+FF_FAIL = "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요."
+FF_EMPTY = "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
+FF_CODE_MSG = {"empty": "문장을 입력해 주세요.", "too_long": "문장은 200자 이하로 입력해 주세요."}
+FF_DONE = "채운 값을 확인하고 살펴보기를 눌러 주세요."
+
+
+def _floor_widget_values(f: int) -> tuple[str, int | None]:
+    """층 정수 -> (층 버튼 라벨, 4층 이상 숫자 칸 값 또는 None)."""
+    if f <= -2:
+        return "지하 2층 이하", None
+    if f >= 4:
+        return "4층 이상", min(int(f), FLOOR_HIGH_MAX)
+    return floor_label(f), None
+
+
+def fill_form_from_text() -> None:
+    """'폼 채우기' 버튼 콜백. 폼 위젯 session_state 만 바꾼다 (위젯이 그려지기 전이라 가능). 문장은 남기지 않는다."""
+    from app import backend_adapter
+    res = backend_adapter.fill_from_text(st.session_state.get("ff_text", ""))
+    if res.status != "ok" or res.fill is None:
+        msg = FF_CODE_MSG.get(res.code, FF_FAIL)
+        st.session_state["ff_msg"] = ("warn", [msg])
+        return
+    f = res.fill
+    if all(getattr(f, k, None) is None for k in ("address", "floor", "area", "industry", "franchise")):
+        st.session_state["ff_msg"] = ("warn", [FF_EMPTY])
+        return
+    # 12/23 결정: 문장에 없는 칸은 비운다 (앞 문장의 주소가 남아 엉뚱한 곳을 분석하지 않게)
+    st.session_state["addr_input"] = "" if f.address is None else str(f.address)
+    if f.floor is None:
+        st.session_state["floor_pill"] = None
+    else:
+        label, high = _floor_widget_values(int(f.floor))
+        st.session_state["floor_pill"] = label
+        if high is not None:
+            st.session_state["floor_high"] = high
+    st.session_state.pop("area_pending", None)
+    st.session_state.pop("area_auto", None)
+    st.session_state["area_input"] = None if f.area is None else min(max(float(f.area), 5.0), 1000.0)
+    st.session_state["industry_pill"] = f.industry if f.industry in INDUSTRIES else None
+    st.session_state["franchise_btn"] = None if f.franchise is None else ("예" if f.franchise else "아니오")
+    st.session_state["ff_msg"] = ("ok", [str(n) for n in (f.notes or ())])
+
+
+def render_freeform() -> None:
+    """입력 카드 맨 위 '문장으로 입력하기'. 쓸 수 없으면 그리지 않는다."""
+    from app import backend_adapter
+    if not backend_adapter.freeform_available():
+        return
+    with st.expander("문장으로 입력하기 (선택)", expanded=False):
+        st.text_area("문장", max_chars=200, key="ff_text", label_visibility="collapsed", height=80,
+                     placeholder="예: 후암로 79 1층 20평 일식집, 개인 가게")
+        st.caption(FF_NOTICE)
+        st.button("폼 채우기", key="ff_btn", on_click=fill_form_from_text)
+        msg = st.session_state.get("ff_msg")
+        if msg:
+            kind, lines = msg
+            for line in lines:
+                st.caption(esc(line)) if kind == "ok" else st.warning(line)
+            if kind == "ok":
+                st.caption(FF_DONE)
 
 
 def _map_usable() -> bool:
@@ -281,46 +348,54 @@ def render_summary_bar(outcome) -> None:
 
 def render_form() -> dict | None:
     """주소·층·면적·가맹·업종 폼. 살펴보기 버튼을 누르면 원시 dict, 아니면 None."""
+    # 기본값은 session_state로만 둔다 (default=와 같이 쓰면 콜백이 값을 바꿀 때 Streamlit 경고)
+    for k, v in (("floor_pill", "1층"), ("franchise_btn", "아니오"), ("industry_pill", INDUSTRIES[0])):
+        st.session_state.setdefault(k, v)
     with st.form("site_form", border=False):
         address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 노원로 123",
                                 key="addr_input")
         c_fp, c_fh = st.columns([4, 1.2], vertical_alignment="bottom")
         with c_fp:
-            floor_pick = st.pills("층", FLOOR_CHOICES, selection_mode="single", default="1층", key="floor_pill")
+            floor_pick = st.pills("층", FLOOR_CHOICES, selection_mode="single", key="floor_pill")
         with c_fh:
             floor_high = st.number_input("4층 이상이면 몇 층", min_value=4, max_value=FLOOR_HIGH_MAX, value=4,
                                          step=1, key="floor_high")
-        floor = floor_from_choice(floor_pick, floor_high)
+        floor = None if floor_pick is None else floor_from_choice(floor_pick, floor_high)
         c_area, c_fr = st.columns([1, 1.4])
         if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
             st.session_state["area_input"] = st.session_state.pop("area_pending")
         st.session_state.setdefault("area_input", AREA_DEFAULT)
         with c_area:
-            area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, step=1.0, key="area_input",
+            area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, step=1.0, key="area_input", value=None,
                                    help="계약서·건축물대장의 영업장 면적 기준. 같은 호실 판정은 이 값의 ±15%로 합니다.")
         with c_fr:
             franchise = st.segmented_control("가맹점 여부", ("아니오", "예"), selection_mode="single",
-                                             default="아니오", key="franchise_btn")
-        industry = st.pills("업종", INDUSTRIES, selection_mode="single", default=INDUSTRIES[0],
+                                             key="franchise_btn")
+        industry = st.pills("업종", INDUSTRIES, selection_mode="single",
                             format_func=lambda x: f"{INDUSTRY_ICON.get(x, '')} {x}", key="industry_pill")
         st.caption("주소는 카카오로 전송돼요. 이름·연락처 등 개인정보는 입력하지 마세요.")
         submitted = st.form_submit_button("살펴보기", type="primary", width="stretch", key="submit_btn")
     if st.session_state.get("area_reset_note"):
         st.caption(f"새 주소라 앞 주소에서 가져온 면적 대신 기본값 {AREA_DEFAULT:g}㎡로 분석했어요. "
                    "계약서 면적으로 바꿔 다시 살펴보세요.")
+    # 현재 폼 값 (문자열만 보관). 주소와 나머지 조건을 따로 둔다.
+    st.session_state["form_addr"] = str(address).strip()
+    st.session_state["form_cond"] = f"{floor}|{area}|{industry}|{None if franchise is None else franchise == '예'}"
+    again = st.session_state.pop("reanalyze", False)  # 면적 안내 버튼이 켠 값
+    if not submitted and not again:
+        return None
+    missing = [name for name, v in (("층", floor), ("면적", area), ("업종", industry), ("가맹", franchise))
+               if v is None]
+    if missing:  # 빈 칸이 있으면 분석하지 않는다 (3.8)
+        st.warning(f"비어 있는 칸: {', '.join(missing)}. 골라 주세요.")
+        return None
     raw = {
         "address": address,
         "floor": int(floor),
         "area": float(area),
         "industry": industry,
-        "franchise": None if franchise is None else franchise == "예",
+        "franchise": franchise == "예",
     }
-    # 현재 폼 값 (문자열만 보관). 주소와 나머지 조건을 따로 둔다.
-    st.session_state["form_addr"] = str(address).strip()
-    st.session_state["form_cond"] = f"{raw['floor']}|{raw['area']}|{industry}|{raw['franchise']}"
-    again = st.session_state.pop("reanalyze", False)  # 면적 안내 버튼이 켠 값
-    if not submitted and not again:
-        return None
     st.session_state["area_reset_note"] = False
     if submitted and stale_auto_area(raw["address"], raw["area"]):
         # 앞 주소의 기록 면적이 새 주소에 그대로 쓰이지 않게 기본값으로 되돌리고 다시 실행한다.

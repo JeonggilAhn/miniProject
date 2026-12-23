@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 _NAMES = ("validate_input", "geocode", "run", "apply_tier", "render_report")
-_OPTIONAL = ("geocode_point", "map_js_key")
-_MODULES = ("core", "core.pipeline", "core.geocode")
+_OPTIONAL = ("geocode_point", "map_js_key", "parse_freeform", "freeform_available")
+_MODULES = ("core", "core.pipeline", "core.geocode", "core.freeform")
 
 
 def _load_backend():
@@ -60,6 +60,37 @@ def get_map_js_key() -> Optional[str]:
         return key if isinstance(key, str) and key.strip() else None
     except Exception:
         return None
+
+
+@dataclass(frozen=True)
+class FillResult:
+    status: str                 # ok | error
+    fill: Any = None            # FormFill
+    code: Optional[str] = None  # FreeformError.code 또는 "error"
+
+
+def freeform_available() -> bool:
+    """문장 입력을 쓸 수 있나. 함수가 없거나 오류면 False (예외를 던지지 않는다)."""
+    fn = _FUNCS.get("freeform_available")
+    if fn is None or _FUNCS.get("parse_freeform") is None:
+        return False
+    try:
+        return bool(fn())
+    except Exception:
+        return False
+
+
+def fill_from_text(text: str) -> FillResult:
+    """문장 -> FormFill. 예외를 던지지 않는다. 문장은 기록하지 않는다."""
+    fn = _FUNCS.get("parse_freeform")
+    if fn is None:
+        return FillResult("error", code="error")
+    try:
+        return FillResult("ok", fill=fn(text))
+    except Exception as e:  # 메시지는 문장이 섞일 수 있어 버리고 코드만 쓴다
+        if type(e).__name__ == "FreeformError":
+            return FillResult("error", code=getattr(e, "code", None) or "error")
+        return FillResult("error", code="error")
 
 
 @dataclass(frozen=True)

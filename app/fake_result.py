@@ -378,3 +378,40 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     secs.append(Section("links", "더 보기", ("동네 인구·임대시세는 서울시 상권분석서비스에서 확인하세요.",)))
     secs.append(Section("notice", "안내", ("과거 통계이며 자리의 가치를 평가하지 않습니다.",)))
     return Report(tuple(secs), downloadable=result.tier == "member")
+
+
+# ---- 문장 입력 (3.8) 가짜 ----
+class FreeformError(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class FormFill:
+    address: Optional[str] = None
+    floor: Optional[int] = None
+    area: Optional[float] = None
+    industry: Optional[str] = None
+    franchise: Optional[bool] = None
+    notes: tuple = ()
+
+
+def freeform_available() -> bool:
+    import os
+    return os.environ.get("SITE_FAKE_GROQ") != "0"
+
+
+def parse_freeform(text: str) -> FormFill:
+    """키워드로 시나리오 선택: '실패' timeout 오류, '빈값' 전부 None, '일부' 주소·업종만, 그 밖엔 전체."""
+    if not str(text).strip():
+        raise FreeformError("empty")
+    if "실패" in text:
+        raise FreeformError("timeout")
+    if "빈값" in text:
+        return FormFill()
+    if "일부" in text:
+        return FormFill(address="가상로 1", industry="카페",
+                        notes=("문장에 없어 비워 둔 칸: 층, 면적, 가맹. 직접 골라 주세요.",))
+    return FormFill(address="가상로 79", floor=-1, area=66.1, industry="일식", franchise=False,
+                    notes=("20평을 66.1㎡로 바꿨어요.", "반지하는 지하 1층으로 봤어요."))
