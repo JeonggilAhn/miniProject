@@ -57,12 +57,12 @@ def change_kind(bf, af) -> str:
     return "other"
 
 
-def fetch(key: str, page: int) -> tuple[int, list[dict]]:
+def fetch(key: str, page: int, timeout: int = 120, tries: int = 4) -> tuple[int, list[dict]]:
     params = {"serviceKey": key, "pageNo": page, "numOfRows": ROWS, "type": "json"}
     last = None
-    for attempt in range(4):
+    for attempt in range(tries):
         try:
-            r = requests.get(URL, params=params, timeout=120)
+            r = requests.get(URL, params=params, timeout=timeout)
             if "LIMITED_NUMBER_OF_SERVICE_REQUESTS" in r.text:
                 raise QuotaExceeded()
             d = r.json()
@@ -167,12 +167,20 @@ def probe_industry(key: str, n: int, seed: int = 0) -> None:
     """
     import random
     from collections import Counter
-    total, _ = fetch(key, 1)
+    t0 = time.time()
+    print("probe: first call...", flush=True)
+    total, _ = fetch(key, 1, timeout=30, tries=2)
+    print(f"probe: first call ok {time.time() - t0:.1f}s, {total:,} rows", flush=True)
     pages = random.Random(seed).sample(range(1, math.ceil(total / ROWS) + 1), n)
     rows = hit = 0
     pairs, reasons = Counter(), Counter()
-    for p in pages:
-        _, items = fetch(key, p)
+    for i, p in enumerate(pages, 1):
+        try:
+            _, items = fetch(key, p, timeout=30, tries=2)
+        except Exception as e:
+            print(f"  page {i}/{n} failed: {type(e).__name__}", flush=True)
+            continue
+        print(f"  page {i}/{n} ok ({time.time() - t0:.0f}s)", flush=True)
         for it in items:
             rows += 1
             bf, af = str(it.get("CHNG_BF_CN") or "").strip(), str(it.get("CHNG_AF_CN") or "").strip()
