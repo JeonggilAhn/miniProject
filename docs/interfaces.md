@@ -11,11 +11,11 @@
 ```
 analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)──  core/  ◀── app/
                                                           ▲
-                                                          └── mcp_server/
+                                                          └── core/cli.py (skill, MCP는 설계만)
 ```
 
 - `core/`는 `analysis/`를 import하지 않습니다. 오프라인 산출물 파일만 읽습니다.
-- `app/`과 `mcp_server/`는 `core/`의 공개 함수(이 문서 3절)만 부릅니다.
+- `app/`과 `core/cli.py`(skill이 부름)는 `core/`의 공개 함수(이 문서 3절)만 부릅니다.
 - 상호(업소명)는 `data/processed/`의 어떤 파일에도 넣지 않습니다(5.6).
 
 ---
@@ -96,6 +96,7 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 - `grade_cuts.json`: `{"low_max": 0.21, "mid_max": 0.29}`. 학습 구간 예측값의 33·67 분위. `p < low_max` → low, `p < mid_max` → mid, 나머지 high.
 
 ### 2.4 `baseline.json`
+- 12/22 추가: `op_short_share`: `{업종: {share, n}}` (서울 같은 업종 지난 운영자 중 1년 안에 넘긴 비율). 12/23: 매출 표는 매핑 실패 동을 저장하지 않으므로 표에 없는 `dong_code`는 `no_sales`.
 ```json
 {"overall_rate_2y": 0.235,
  "closed_mean_months": {"한식": 35.9, "분식": 35.7, "경양식": 38.0, "일식": 38.7, "중국식": 36.2, "호프·치킨": 40.0, "카페": 37.7}}
@@ -129,7 +130,7 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 
 ## 3. `core/` 공개 함수
 
-모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 공개 함수 5개(`validate_input`, `geocode`, `run`, `apply_tier`, `render_report`)와 예외 3개(`InputError`, `GeocodeError`, `ArtifactError`)는 `core/__init__.py`에서 re-export하며, `app/`·`mcp_server/`는 `from core import ...`로만 씁니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
+모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 공개 함수 5개(`validate_input`, `geocode`, `run`, `apply_tier`, `render_report`)와 예외 3개(`InputError`, `GeocodeError`, `ArtifactError`)는 `core/__init__.py`에서 re-export하며, `app/`은 `from core import ...`로만 씁니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
 
 ### 3.1 입력 검증 (5.6) — 폼·MCP·Groq 공통 경계 함수 하나
 ```python
@@ -138,13 +139,13 @@ def validate_input(raw: dict) -> SiteQuery: ...   # 실패 시 InputError(code, 
 @dataclass(frozen=True)
 class SiteQuery:
     address: str        # 100자 이하, 제어문자 제거
-    floor: int          # -3 ~ 50, 0 제외
+    floor: int          # -3 ~ 20, 0 제외 (12/23: 화면은 버튼 '지하 2층 이하·지하 1층·1층·2층·3층·4층 이상' + 4층 이상은 4~20 숫자). 모델 입력은 학습 범위 -2~5로 자름(core/risk.py FLOOR_CLIP, spike_floor.py: AUC 변화 없음), 호실 판정은 실제 층
     area: float         # 5 ~ 1000
     industry: Industry
     franchise: bool
     tier: Tier = "guest"
 ```
-`InputError.code`: `"bad_input"`(dict가 아님), `"address_empty"`, `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`.
+`InputError.code`: `"bad_input"`(dict가 아님), `"address_empty"`, `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`, `"missing"`(CLI 필수 값 없음), `"bad_input_file"`(CLI 입력 파일이 객체가 아님).
 
 ### 3.2 주소 (5.2 A-1)
 ```python
@@ -171,9 +172,9 @@ def geocode_point(lat: float, lng: float) -> tuple[Location, str]: ...   # 12/22
 - `lat`·`lng`가 숫자가 아니거나(문자열·None·bool) 유한하지 않으면 `InputError("invalid_coord", "lat"|"lng")`. 입력 검증은 키 확인보다 먼저 한다.
 - 지도에서 고른 좌표(WGS84)를 카카오 `geo/coord2address.json`(x=lng, y=lat)으로 도로명·지번 주소로 바꿔 `geocode`와 같은 `Location`을 돌려준다. 행정동은 `coord2regioncode`(region_type=H) 결과를 쓴다. 같은 `parse_document` 규칙(도로명 키·지번 키·자치구)을 재사용한다.
 - 입력 검증: `lat`·`lng`는 유한한 float, 서울 범위(위도 37.41~37.72, 경도 126.76~127.19) 밖이면 `GeocodeError("outside_seoul")`. 주소가 없으면 `not_found`. 오류 코드·시간 예산·캐시(좌표 소수 5자리 키)·로그 규칙은 `geocode`와 같다. `core/__init__.py`에서 re-export.
-- 화면은 지도 클릭 → `geocode_point` → 찾은 도로명주소를 주소 칸에 채워 사용자가 확인 → 기존 `validate_input` → `geocode` 흐름을 그대로 탄다(입력 경로 하나 유지). 지도 타일은 OSM(folium 기본, 출처 표시 유지)이며, 지도를 움직이면 보는 위치가 타일 서버로 간다는 안내를 지도 위에 둔다.
+- 화면은 지도 클릭 → `geocode_point` → 찾은 도로명주소를 주소 칸에 채워 사용자가 확인 → 기존 `validate_input` → `geocode` 흐름을 그대로 탄다(입력 경로 하나 유지). 지도는 카카오맵 JS SDK이며, 지도를 움직이면 보는 위치가 카카오로 전송된다는 안내를 지도 위에 둔다.
 
-- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"auth"`(401·403), `"no_key"`(키 없음), `"error"`. 12/22: 런타임 키는 `load_runtime_keys()`(core, 키 파일에서 `KAKAO_REST_KEY`·`GROQ_API_KEY`만, 기존 환경값 우선)로 앱 시작 시 읽음.
+- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"auth"`(401·403), `"no_key"`(키 없음), `"error"`. 12/22: 런타임 키는 `load_runtime_keys()`(core, 키 파일에서 `KAKAO_REST_KEY`·`GROQ_API_KEY`·`KAKAO_JS_KEY`(브라우저 공개 키)만, 기존 환경값 우선)로 앱 시작 시 읽음.
 - 카카오 원응답은 `Location` 밖으로 내보내지 않습니다.
 - 메모리 캐시만 쓰고 디스크에는 쓰지 않습니다(데모 캐시는 별도, 5.2).
 
@@ -352,7 +353,7 @@ class Report:
 
 ### 4.3 호실 판정·확인 질문 (3.2)
 - 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 규칙 번호 순서로 붙입니다.
-- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이면 `building`. 질문 1~3은 `spot`에서만, 질문 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
+- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이어도 `floor`(12/22 변경). `building` 판정이면 `building_floors`(이 건물에 기록된 층)를 채워 화면이 '○층으로 다시 분석' 버튼을 띄웁니다(12/23). 질문 1~3은 `spot`에서만, 질문 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
 - 규칙 3 문구는 조사 문제를 피해 "직전 업소도 같은 업종({업종})이었습니다. 남은 설비와 권리금 조건을 확인하세요."로 씁니다.
 - 규칙 2의 "이 호실 평균"은 `spots`에서 2015~2024년 개업 후 폐업한 업소만 써서 30.44일 단위로 계산합니다.
 
@@ -373,7 +374,7 @@ python -m core.cli history --address "<주소>" --floor 1 --area 30 [--demo] [--
 | 명령 | 출력 | MCP 설계상 도구 |
 |---|---|---|
 | `report` | `render_report(apply_tier(run(...), tier), demo_mode)`의 섹션 제목·문장. `--json`이면 `{"sections":[{"key","title","lines"}], "tier", "errors"}` | `site_report` |
-| `history` | `SpotHistory` 요약: level, n_closed, mean_months, since_year, has_open_business, n_operator_changes, operator_years(지금 운영자 시작 연도까지), entries의 업종·연·개월 | `get_spot_history` |
+| `history` | `SpotHistory` 요약: level, n_closed, mean_months, baseline_months, since_year, has_open_business, n_operator_changes, n_operators, operator_years(지금 운영자 시작 연도까지), entries의 업종·연·개월(정수). `--demo`면 연도 항목은 null | `get_spot_history` |
 
 - 인자는 모두 `validate_input`을 거칩니다. 주소는 1건만 받습니다.
 - 상호, 인허가번호, 변경일, 대표자명, 원주소 문자열, 카카오 원응답은 출력하지 않습니다(코드값·숫자·템플릿 문장만).
@@ -381,7 +382,7 @@ python -m core.cli history --address "<주소>" --floor 1 --area 30 [--demo] [--
 - 키 값은 출력하지 않습니다. 키는 `core.load_runtime_keys()`로 읽습니다.
 
 ### 5.1 데모 캐시 (5.6 보안)
-- `scripts/build_demo_cache.py --addresses <파일>`: 데모 주소 5건을 `geocode`해 `Location` 파생 값(road_key, jibun_key, gu, dong_code, dong_name, lat, lng)만 `data/processed/demo_cache/<sha256(정규화 주소)[:16]>.json`에 저장. 주소 원문·카카오 원응답은 저장하지 않음. 주소 목록 파일은 `data/` 아래에 둠(커밋 안 함).
+- `scripts/build_demo_cache.py --addresses <파일>`: 데모 주소 5건을 `geocode`해 `Location` 파생 값(road_key, jibun_key, gu, dong_code, dong_name, lat, lng)만 `<SITE_DATA_DIR, 기본 프로젝트의 data/processed>/demo_cache/<sha256(정규화 주소)[:16]>.json`에 저장. 주소 원문·카카오 원응답은 저장하지 않음(road_key·jibun_key는 주소에서 나온 키라 사실상 주소 정보). 정규화는 공백 정리뿐이라 데모 때는 빌드한 문자열 그대로 입력. 주소 목록 파일은 `data/` 아래에 둠(커밋 안 함).
 - `geocode`는 카카오 호출이 실패(`error`·`timeout`·`quota`·`no_key`)하면 같은 해시의 데모 캐시가 있을 때 그 값을 반환합니다. `not_found`·`outside_seoul`·`auth`는 캐시를 보지 않습니다.
 - 캐시는 데모 5건만. 일반 주소는 저장하지 않습니다.
 
