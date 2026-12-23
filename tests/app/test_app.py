@@ -130,8 +130,9 @@ def test_operator_fields_shown_and_hidden():
 
 def test_divergence_note_and_chip():
     t = _clean(_run("노원로 1"))
-    assert screens.DIVERGENCE_SHORT in t
-    assert "참고 등급: 높음 (실측과 다름)" in t
+    assert screens.DIVERGENCE_SHORT not in t  # 히어로 캡션은 없앰, 이유는 더 알아보기에
+    assert "참고 등급: 높음 · 실측과 다른 이유는 더 알아보기" in t
+    assert "등급과 실측치가 다른 이유" in t
     assert "판단은 실측치를 먼저 보세요" in t and "가맹점이 아니라는 조건" in t  # 이유 후보는 더 알아보기
 
 
@@ -143,7 +144,7 @@ def test_chip_without_divergence(monkeypatch):
         r, risk=replace(r.risk, divergence=None)))(orig(q, l)))
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     t = _clean(_run("노원로 1"))
-    assert "참고 등급: 높음" in t and "실측과 다름" not in t and screens.DIVERGENCE_SHORT not in t
+    assert "참고 등급: 높음" in t and "실측과 다른 이유" not in t and screens.DIVERGENCE_SHORT not in t
 
 
 def _map_script():

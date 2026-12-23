@@ -26,6 +26,7 @@ OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장�
 MAP_NOTICE = "지도를 움직이거나 클릭하면 보는 위치가 카카오로 전송됩니다."
 SEOUL_CENTER = (37.5665, 126.9780)
 DIVERGENCE_SHORT = "등급은 모델 추정이라 실측치와 다를 수 있습니다. 실측치를 먼저 보세요."
+DIVERGENCE_CHIP = " · 실측과 다른 이유는 더 알아보기"
 DIVERGENCE_NOTE = ("등급은 자치구·면적·층·가맹까지 반영한 모델 추정이라 같은 조건 실측치와 다를 수 있습니다. "
                    "판단은 실측치를 먼저 보세요.")
 
@@ -477,9 +478,7 @@ def render_hero(result) -> None:
         if r is not None:
             diverged = r.divergence is not None and bool(r.divergence.sentence)
             with st.container(key="chip_div" if diverged else "chip_ok"):
-                st.markdown(f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}" + (" (실측과 다름)" if diverged else ""))
-            if diverged:
-                st.caption(DIVERGENCE_SHORT)
+                st.markdown(f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}" + (DIVERGENCE_CHIP if diverged else ""))
 
 
 def factor_summary(risk, franchise: bool) -> str | None:
