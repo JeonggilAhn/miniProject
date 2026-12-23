@@ -26,7 +26,12 @@ FLOOR_CHOICES = ("지하 2층 이하", "지하 1층", "1층", "2층", "3층", "4
 FLOOR_VALUE = {"지하 2층 이하": -2, "지하 1층": -1, "1층": 1, "2층": 2, "3층": 3}
 FLOOR_HIGH_MAX = 20
 UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
-OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다."
+OPERATOR_NOTE = ("운영자 교체는 영업 신고의 대표자 변경(양도·상속·법인 대표 변경 포함)이며, 장사가 잘돼서 넘긴 경우와 "
+                 "어려워서 넘긴 경우를 구분하지 못합니다. 실제보다 많게 나올 수 있습니다.")
+OPERATOR_COUNT_NOTE = "운영자 수는 법인 대표 변경까지 세어 실제보다 많을 수 있어요."
+QUESTION_CAVEAT = "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않아요. 상대가 답하지 않을 수 있어요."
+MAP_OK_DEMO = "선택한 위치의 주소를 주소 칸에 입력했어요. 층·면적·업종을 확인하고 살펴보기를 누르세요."
+SOFT_ERR = {"trdar_unavailable": "상권 매출 표를 불러오지 못해 동네 평균으로 보여 드려요."}
 MAP_NOTICE = "지도를 움직이거나 클릭하면 보는 위치가 카카오로 전송됩니다."
 SEOUL_CENTER = (37.5665, 126.9780)
 DIVERGENCE_CHIP = " · 실제 기록과 다른 이유 보기"  # 12/23: 칩이 버튼처럼 보여 실제로 누르면 이유가 열리게(popover)
@@ -78,7 +83,7 @@ INPUT_ERR = {
     "bad_tier": "보기 설정 값이 올바르지 않습니다.",
 }
 GEO_ERR = {
-    "not_found": "주소를 찾지 못했습니다. 도로명(예: 노원로 123) 또는 지번(예: 상계동 123-4)으로 다시 입력해 주세요.",
+    "not_found": "주소를 찾지 못했습니다. 도로명(예: 가상로 12) 또는 지번(예: 상계동 123-4)으로 다시 입력해 주세요.",
     "outside_seoul": "서울 밖 주소입니다. 이 서비스는 서울의 음식점·카페만 지원합니다.",
     "timeout": "주소 검색이 지연되고 있습니다. 잠시 뒤 다시 시도해 주세요.",
     "quota": "주소 검색 이용 한도에 도달했습니다. 잠시 뒤 다시 시도해 주세요.",
@@ -170,8 +175,8 @@ def apply_map_click(lat: float, lng: float) -> bool:
         st.session_state["form_gen"] = st.session_state.get("form_gen", 0) + 1
         st.session_state["map_marker"] = (float(lat), float(lng))
         st.session_state["map_msg"] = (
-            "ok", f"선택한 주소: {esc(res.address)} → 주소 칸에 입력했습니다. "
-                  "층·면적·업종을 확인하고 분석을 누르세요.")
+            "ok", MAP_OK_DEMO if _demo() else
+            f"선택한 주소: {esc(res.address)} → 주소 칸에 입력했습니다. 층·면적·업종을 확인하고 분석을 누르세요.")
         return True
     st.session_state["map_msg"] = ("warn", GEO_ERR.get(res.code, GEO_ERR["error"]))
     return False
@@ -235,7 +240,7 @@ def render_input_card(collapsed: bool) -> dict | None:
         return render_form()
 
 
-FF_NOTICE = ("입력한 문장은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 저장하지 않아요. "
+FF_NOTICE = ("이 앱은 문장을 저장하지 않아요. Groq(미국 회사 서버) 쪽 보관은 Groq 정책을 따라요. "
              "이름·전화번호는 쓰지 마세요.")
 FF_FAIL = "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요."
 FF_EMPTY = "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
@@ -290,7 +295,7 @@ def render_freeform() -> None:
     with st.expander("문장으로 입력하기 (선택)", expanded=False):
         with st.form("ff_form", border=False):
             st.text_area("문장", max_chars=200, key="ff_text", label_visibility="collapsed", height=80,
-                         placeholder="예: 후암로 79 1층 20평 일식집, 개인 가게")
+                         placeholder="예: 가상로 12 1층 20평 일식집, 개인 가게")
             st.caption(FF_NOTICE)
             st.form_submit_button("폼 채우기", key="ff_btn", on_click=fill_form_from_text)
         msg = st.session_state.get("ff_msg")
@@ -356,7 +361,7 @@ def render_form() -> dict | None:
         st.session_state.setdefault(k, v)
     # 문장 채우기·지도 선택이 값을 넣으면 form_gen이 바뀐다. 새 폼이라 손으로 치다 만 값이 덮어쓰지 않는다.
     with st.form(f"site_form_{st.session_state.get('form_gen', 0)}", border=False):
-        address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 노원로 123",
+        address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 가상로 12",
                                 key="addr_input")
         c_fp, c_fh = st.columns([4, 1.2], vertical_alignment="bottom")
         with c_fp:
@@ -648,7 +653,7 @@ def render_hero(result) -> None:
             with st.container(key="hero_basis"):
                 st.markdown(f"서울 음식점·카페 전체 평균({c.overall_rate_2y * 100:.1f}%)보다 "
                             f"{abs(diff):.1f}%포인트 {'높아요' if diff >= 0 else '낮아요'} · "
-                            f"업종·면적·층이 같은 가게 {c.n:,}곳 기준 (주소와 무관)")
+                            f"업종·면적 구간·지상/지하가 같은 가게 {c.n:,}곳 기준 (주소와 무관)")
         if r is not None:
             diverged = r.divergence is not None and bool(r.divergence.sentence)
             grade = f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}"
@@ -717,7 +722,7 @@ def story_body(h) -> list[str]:
     n_op = getattr(h, "n_operator_changes", None)
     if n_op is not None:
         sure = getattr(h, "n_operator_changes_sure", None)
-        lines.append(f"가게를 넘긴 기록이 {int(n_op)}번" + (f"(확실 {int(sure)}번)" if sure is not None else "") + " 있어요.")
+        lines.append(f"대표자가 바뀐 기록이 {int(n_op)}번" + (f"(확실 {int(sure)}번)" if sure is not None else "") + " 있어요.")
     elif getattr(h, "operator_info", None) == "unlinked":
         lines.append(UNLINKED_NOTE + ".")
     if h.n_closed:
@@ -771,6 +776,12 @@ def fact_tiles(h, demo: bool = False) -> list[tuple[str, str, str, bool]]:
     return [t1, t2, t3]
 
 
+def _shows_operator_count(h) -> bool:
+    """운영자 수·교체 수가 타일/문장에 보이는가."""
+    return bool(getattr(h, "n_open", None) or getattr(h, "operator_years", None)
+                or getattr(h, "n_operator_changes", None) is not None)
+
+
 def render_facts(result) -> None:
     """이 자리 이야기: 제목 한 줄 + 숫자 타일 3칸 + 판정 단위·영업 중 한 줄."""
     h = result.history
@@ -795,6 +806,8 @@ def render_facts(result) -> None:
                     if sub:
                         with st.container(key=f"tilesub_{i}"):
                             st.markdown(esc(sub))
+        if not open_list_rows(h) and _shows_operator_count(h):
+            st.caption(OPERATOR_COUNT_NOTE)
         body = [line.rstrip(".") for line in story_body(h)
                 if not line.startswith(("문을 닫은", "폐업 기록"))]
         st.caption(" · ".join([LEVEL_LABEL.get(h.level, "확인 불가")] + [esc(x) for x in body]))
@@ -822,7 +835,9 @@ def render_open_list(h) -> None:
         st.markdown(f"**{where} 영업 중 가게 {h.n_open}곳** · 어느 가게 자리인지는 계약서 면적으로 확인하세요")
         st.markdown("\n".join(f"- {esc(r)}" for r in rows) + (f"\n- 외 {more}곳" if more > 0 else ""))
         if any(getattr(b, "n_changes", None) for b in h.open_businesses):
-            st.caption("운영자 교체는 양도(권리금 거래)를 뜻하며, 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못해요.")
+            st.caption(OPERATOR_NOTE)
+        if any(getattr(b, "n_changes", None) is not None for b in h.open_businesses):
+            st.caption(OPERATOR_COUNT_NOTE)
 
 
 def _history_detail(result, secs) -> None:
@@ -840,7 +855,7 @@ def _history_detail(result, secs) -> None:
 
 def _lines(section, skip=()) -> None:
     for line in section.lines:
-        if line not in skip:
+        if line not in skip and not line.startswith("운영자 교체는"):
             st.markdown(esc(line))
 
 
@@ -867,6 +882,7 @@ def render_questions(report, secs, guest: bool = False) -> None:
                     else f"계약 전에 꼭 물어볼 것 **{len(sec.lines)}가지**")
     st.caption("중개사나 임대인에게 그대로 물어보세요."
                + (" 전체 질문은 회원 보기에서 볼 수 있어요." if guest else ""))
+    st.caption(QUESTION_CAVEAT)
     shown = False
     for i, line in enumerate(sec.lines, 1):
         with st.container(key=f"qcard_{i}"):
@@ -1175,6 +1191,10 @@ def render_result(outcome) -> None:
         for code in result.errors:
             if _guest(result) and code.startswith("sales_"):
                 continue  # 비회원은 매출 패널 자체가 가려져 있다
+            if code in SOFT_ERR:  # 막지 않는 안내: 경고가 아니라 info
+                if not _guest(result):
+                    st.info(SOFT_ERR[code])
+                continue
             m = PARTIAL_ERR.get(code, "일부 정보를 불러오지 못했습니다.")
             if m not in notes:
                 notes.append(m)

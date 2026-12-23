@@ -133,13 +133,13 @@ def test_pills_and_franchise_passed_through():
 
 def test_operator_fields_shown_and_hidden():
     t = _clean(_run("노원로 교체"))
-    assert "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
-    assert "양도(권리금 거래)" in t
+    assert "대표자가 바뀐 기록이 4번(확실 2번) 있어요" in t
+    assert "대표자 변경(양도·상속·법인 대표 변경 포함)" in t
     assert "6번 바뀌었어요" not in t
     t = _clean(_run("노원로 교체 영업중"))
     assert "지금은 중국식집이 영업하고 있어요" in t and "이 자리를 거쳐 간 가게" in t
     t = _clean(_run("노원로 1"))
-    assert "가게를 넘긴 기록" not in t and "운영자가 4번" not in t
+    assert "대표자가 바뀐 기록" not in t and "운영자가 4번" not in t
 
 
 def test_divergence_note_and_chip():
@@ -364,7 +364,7 @@ def test_stale_condition_warning():
 
 def test_basis_and_sources():
     t = _clean(_run("노원로 1"))
-    assert "업종·면적·층이 같은 가게 2,039곳 기준 (주소와 무관)" in t
+    assert "업종·면적 구간·지상/지하가 같은 가게 2,039곳 기준 (주소와 무관)" in t
     for s in ("행정안전부 지방행정인허가", "우리마을가게 상권분석서비스", "15145167", "CC BY 4.0", "카카오"):
         assert s in t
     first = _text(AppTest.from_file("app/main.py", default_timeout=30).run())
@@ -477,7 +477,7 @@ def test_story_body_and_josa():
           n_operator_changes=None, operator_info="none", operator_scope=None)
     assert screens.story_body(h) == ["폐업 기록은 없어요.", "지금은 카페가 영업하고 있어요."]
     h2 = N(**{**h.__dict__, "open_industry": "한식", "n_operator_changes": 3, "n_operator_changes_sure": 1})
-    assert screens.story_body(h2)[0] == "가게를 넘긴 기록이 3번(확실 1번) 있어요."
+    assert screens.story_body(h2)[0] == "대표자가 바뀐 기록이 3번(확실 1번) 있어요."
     assert "지금은 한식집이 영업하고 있어요." in screens.story_body(h2)
     h3 = N(**{**h.__dict__, "operator_info": "unlinked", "open_industry": None})
     assert screens.story_body(h3)[0].startswith("운영자 교체 정보 없음")
@@ -487,14 +487,14 @@ def test_open_variants_in_screen():
     t = _clean(_run("노원로 영업중 업종미상 교체"))
     assert "지금도 영업 중인 가게가 있어요" in t and "지금은 중국식집" not in t
     t = _clean(_run("노원로 영업중"))
-    assert "지금은 중국식집이 영업하고 있어요" in t and "가게를 넘긴 기록" not in t
+    assert "지금은 중국식집이 영업하고 있어요" in t and "대표자가 바뀐 기록" not in t
     body = [part for l in t.splitlines() for part in l.split(" · ") if part.startswith("지금은")]
     assert body and not re.search(r"\d{4}|개월", body[0])  # 개업 시점·기간은 쓰지 않는다
 
 
 def test_floor_open_unlinked_and_building_open():
     t = _clean(_run("노원로 같은층 영업중 교체"))
-    assert "같은 층은 가게 3곳이 문을 닫았고, 지금 영업 신고로 운영자 5명이 거쳐 갔어요" in t and "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
+    assert "같은 층은 가게 3곳이 문을 닫았고, 지금 영업 신고로 운영자 5명이 거쳐 갔어요" in t and "대표자가 바뀐 기록이 4번(확실 2번) 있어요" in t
     t = _clean(_run("노원로 영업중 미연결"))
     assert "운영자 교체 정보 없음(식약처 변경 기록 없음)" in t and "지금은 중국식집이 영업하고 있어요" in t
     t = _clean(_run("노원로 건물 영업중"))
@@ -722,7 +722,7 @@ def test_guest_hides_details_and_shows_lock_card():
     assert len(at.get("vega_lite_chart")) == 0 and len(at.get("download_button")) == 0
     assert "1가지" not in g and "계약 전에 꼭 물어볼 것" in g
     assert "전체 질문은 회원 보기에서 볼 수 있어요" in g
-    assert "가게를 넘긴 기록이 4번 있어요" in g and "확실" not in g
+    assert "대표자가 바뀐 기록이 4번 있어요" in g and "확실" not in g
     assert "계약 전에 꼭 물어볼 것 **3가지**" in member
     assert "로그인" not in g and "회원 전용" not in g
     # 숫자·등급은 회원과 같다
@@ -860,3 +860,43 @@ def test_year_text_same_year():
     from app.screens import year_text
     assert year_text({"kind": "op", "start": "2011", "end": "2011"}) == "2011년 안"
     assert year_text({"kind": "op", "start": "2011", "end": "2015"}) == "2011~2015"
+
+
+def test_map_pick_demo_message_has_no_address(fake_map):
+    at = AppTest.from_function(_picker_script, default_timeout=30)
+    at.session_state["demo_mode"] = True
+    at.run()
+    fake_map["value"] = {"lat": 37.55, "lng": 127.0, "n": 1}
+    at.run()
+    assert not at.exception
+    msgs = [s.value for s in at.success]
+    assert msgs and all("가상로" not in m and "선택한 주소" not in m for m in msgs)
+    assert any("선택한 위치의 주소를 주소 칸에 입력했어요" in m for m in msgs)
+
+
+def test_operator_count_caption_member_and_guest():
+    note = screens.OPERATOR_COUNT_NOTE
+    member = _run("노원로 교체")
+    assert note in _clean(member)
+    assert note in _clean(_set_view(member, tier="비회원"))
+    assert note not in _clean(_run("노원로 1"))  # 운영자 수가 없으면 안 보인다
+
+
+def test_operator_count_caption_in_open_list():
+    t = _clean(_run("노원로 여러가게"))
+    assert screens.OPERATOR_COUNT_NOTE in t and "양도(권리금 거래)" not in t
+    assert "대표자 변경(양도·상속·법인 대표 변경 포함)" in t
+
+
+def test_question_caveat_fixed():
+    for at in (_run("노원로 1"), _set_view(_run("노원로 1"), tier="비회원")):
+        assert screens.QUESTION_CAVEAT in _text(at)
+    assert "개인 사정은 묻지 않아요" in screens.QUESTION_CAVEAT
+
+
+def test_trdar_unavailable_soft_info():
+    at = _run("노원로 상권없음")
+    assert not at.exception
+    assert any("동네 평균으로 보여 드려요" in i.value for i in at.info)
+    assert not any("동네 평균으로 보여 드려요" in w.value for w in at.warning)
+    assert "같은 조건" in _text(at)  # 결과 화면은 그대로

@@ -312,11 +312,13 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
     if "부분실패" in addr:
         risk = None
         errors = ("model_load_failed", "sales_unmapped")
+    if "상권없음" in addr:
+        errors = ("trdar_unavailable",)
     if "매출없음" in addr:
         sales = Sales("no_sales", None, None, None)
     else:
         sales = Sales("ok", loc.dong_name, 38_600_000.0, "2025Q3~2026Q2", 10, 8_530_000.0, 13, 270)
-    if errors:
+    if errors and "trdar_unavailable" not in errors:
         sales = None
     return SiteResult(query, loc, cohort, risk, history, questions, sales, errors, "member")
 

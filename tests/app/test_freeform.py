@@ -39,7 +39,7 @@ def test_expander_hidden_when_collapsed():
 
 
 def test_full_fill_sets_widgets_and_notes():
-    at = _fill("후암로 79 1층 20평")
+    at = _fill("가상로 79 1층 20평")
     assert at.text_input(key="addr_input").value == "가상로 79"
     assert at.pills(key="floor_pill").value == "지하 1층"
     assert at.number_input(key="area_input").value == 66.1
@@ -118,3 +118,10 @@ def test_floor_widget_values():
     assert screens._floor_widget_values(7) == ("4층 이상", 7)
     assert screens._floor_widget_values(40) == ("4층 이상", 20)
     assert FormFill().notes == ()
+
+
+def test_groq_notice_and_placeholder_fictional():
+    assert "Groq 정책을 따라요" in screens.FF_NOTICE and "저장하지 않아요" in screens.FF_NOTICE
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert "Groq 정책을 따라요" in _ff_text(at) or "Groq 정책을 따라요" in _text(at)
+    assert [t.placeholder for t in at.text_area if t.key == "ff_text"] == ["예: 가상로 12 1층 20평 일식집, 개인 가게"]
