@@ -140,6 +140,11 @@ class Sales:
     dong_name: str | None
     monthly_sales_per_store: float | None
     period: str | None
+    # 12/23: context for the panel (computed in core from sales_dong.parquet, no new data)
+    n_stores: int | None = None          # fewest stores in any quarter of the period (min_stores)
+    seoul_median: float | None = None    # median of this industry over Seoul dongs shown (min_stores >= 3)
+    seoul_rank: int | None = None        # 1 = highest among those dongs
+    seoul_n: int | None = None           # number of those dongs
 
 
 @dataclass(frozen=True)

@@ -46,7 +46,7 @@ def _reason_phrase(feature: str, q: SiteQuery, gu: str | None, up: bool = True,
         # Divergence compares against the cell average, so say so (the factor list compares against all of Seoul).
         # 12/23: direction from z_area - xbar_area when known; old fallback assumed beta_area < 0.
         smaller = up if area_smaller is None else area_smaller
-        return "같은 면적 구간 평균보다 " + ("작은 면적" if smaller else "큰 면적")
+        return "비슷한 면적 가게 평균보다 " + ("작은 면적" if smaller else "큰 면적")
     if feature == "franchise":
         return "가맹점이라는 조건" if q.franchise else "가맹점이 아니라는 조건"
     return {"area": "면적 조건", "floor": "층 조건", "gu": "자치구 조건"}[feature]

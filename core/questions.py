@@ -15,7 +15,7 @@ def build_questions(h: SpotHistory, industry: Industry) -> tuple[Question, ...]:
         if h.n_closed:
             parts.append(f"업소 {h.n_closed}곳이 문을 닫았")
         if n_op:
-            parts.append(f"지금 인허가로 운영자가 {n_op}번 바뀌었")
+            parts.append(f"지금 영업 신고로 운영자가 {n_op}번 바뀌었")
         out.append(Question(1, f"이 호실에서 {'고, '.join(parts)}습니다. "
                                "바뀐 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요."))
     if spot and h.n_closed >= 1 and h.mean_months is not None and h.mean_months < h.baseline_months:
@@ -43,6 +43,6 @@ def build_questions(h: SpotHistory, industry: Industry) -> tuple[Question, ...]:
         out.append(Question(5, "같은 건물 기록뿐이라 층·호실을 확정하지 못했습니다. "
                                "건축물대장과 계약서로 정확한 층·호실·면적을 확인하세요."))
     if h.level == "none":
-        out.append(Question(6, "이 자리의 음식점·카페 인허가 기록이 없습니다. "
+        out.append(Question(6, "이 자리의 음식점·카페 영업 신고 기록이 없습니다. "
                                "건축물 용도가 음식점 영업이 가능한 근린생활시설인지 확인하세요."))
     return tuple(out[:MAX_QUESTIONS])

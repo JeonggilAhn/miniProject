@@ -285,7 +285,12 @@ class Sales:
     dong_name: str | None
     monthly_sales_per_store: float | None
     period: str | None
+    n_stores: int | None = None        # 12/23: 기간 중 가장 적은 분기의 점포 수. 3곳 미만은 too_few(보안 하한), 3~4곳은 "가게가 n곳뿐이라 평균이 크게 흔들릴 수 있습니다" 문장 추가
+    seoul_median: float | None = None  # 12/23: 같은 업종 서울 동네(점포 3곳 이상) 중간값
+    seoul_rank: int | None = None      # 12/23: 그 동네들 중 순위(1 = 가장 높음)
+    seoul_n: int | None = None
 ```
+- 12/23 표기: 기간은 "2025년 3분기~2026년 2분기", 화면 큰 숫자는 "한 달 약 ○만 원" + "동 · 업종 · 가게 한 곳 한 달 평균 · 기간" 한 줄(같은 금액 문장은 화면에서 생략, 리포트에는 유지). 리포트 매출 문장 2번째 줄은 "서울 {업종} 동네 중간값은 약 ○만 원이고, 이 동은 상위/하위 n%입니다."
 
 ### 3.5 `apply_tier` 규칙 (7장 비즈니스 모델)
 | 필드 | guest | member |

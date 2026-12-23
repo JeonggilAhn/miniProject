@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from dataclasses import replace
 
 from . import cohort as cohort_mod
@@ -119,7 +120,7 @@ def _history_line(h: SpotHistory, industry: str, demo: bool = False) -> str:
 OPERATOR_NOTE = ("운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 "
                  "어려워서 넘긴 경우를 구분하지 못합니다."
                  " 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다.")
-OPERATOR_NONE = "운영자 교체 정보 없음(영업 중 인허가만 반영)"
+OPERATOR_NONE = "운영자 교체 정보 없음(영업 중인 신고만 반영)"
 _TENURE_KO = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 
 
@@ -153,21 +154,21 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
     sure_txt = f"(확실 {sure}번)" if sure else ""
     if building:
         if n == 0:
-            line = "이 건물의 유일한 음식점 인허가는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+            line = "이 건물의 유일한 음식점 영업 신고는 지금 신고로 운영자가 바뀐 기록은 없습니다."
         else:
-            line = (f"이 건물의 유일한 음식점 인허가(층 기록 없음)는 지금 인허가로 운영자가 {n}번{sure_txt} "
+            line = (f"이 건물의 유일한 음식점 영업 신고(층 기록 없음)는 지금 신고로 운영자가 {n}번{sure_txt} "
                     "바뀌었습니다.")
     elif floor:
         if n == 0:
-            line = "같은 층 영업 중 업소는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+            line = "같은 층 영업 중 업소는 지금 영업 신고로 운영자가 바뀐 기록은 없습니다."
         else:
-            line = f"같은 층 영업 중 업소는 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+            line = f"같은 층 영업 중 업소는 지금 영업 신고로 운영자가 {n}번{sure_txt} 바뀌었습니다."
     elif n == 0:
-        line = "지금 인허가로 운영자가 바뀐 기록은 없습니다."
+        line = "지금 영업 신고로 운영자가 바뀐 기록은 없습니다."
     elif h.n_closed:
-        line = f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았고, 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+        line = f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았고, 지금 영업 신고로 운영자가 {n}번{sure_txt} 바뀌었습니다."
     else:
-        line = f"지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+        line = f"지금 영업 신고로 운영자가 {n}번{sure_txt} 바뀌었습니다."
     if h.operator_tenures:
         line += " " + short_tenure_sentence(h)
     elif n >= 3 and h.operator_tenure_bin in _TENURE_KO:
@@ -185,14 +186,38 @@ def short_tenure_sentence(h: SpotHistory) -> str:
     return s + "."
 
 
+_PERIOD = re.compile(r"(\d{4})Q([1-4])")
+
+
+def period_ko(period: str | None) -> str:
+    """'2025Q3~2026Q2' -> '2025년 3분기~2026년 2분기'."""
+    return _PERIOD.sub(lambda m: f"{m.group(1)}년 {m.group(2)}분기", period or "")
+
+
+def seoul_compare(s, industry: str) -> str | None:
+    """'서울 일식 동네 중간값은 약 853만 원이고, 이 동은 상위 5%입니다.'"""
+    if s.seoul_median is None or not s.seoul_rank or not s.seoul_n:
+        return None
+    med = f"{int(math.floor(s.seoul_median / 1e4 + 0.5)):,}"
+    top = s.seoul_rank / s.seoul_n * 100
+    bottom = (s.seoul_n - s.seoul_rank + 1) / s.seoul_n * 100
+    where = f"상위 {max(1, round(top))}%" if top <= 50 else f"하위 {max(1, round(bottom))}%"
+    return f"서울 {industry} 동네 중간값은 약 {med}만 원이고, 이 동은 {where}입니다."
+
+
 def _sales_lines(s, q: SiteQuery, loc: Location, demo: bool) -> tuple[str, ...]:
-    name = f"{loc.gu}의 이 행정동" if demo else (s.dong_name or "이 행정동")
+    name = f"{loc.gu}의 이 동" if demo else (s.dong_name or "이 동")
     if s.status == "ok":
         man = f"{int(math.floor(s.monthly_sales_per_store / 1e4 + 0.5)):,}"  # same half-up as app sales_big
-        return (f"{name} {q.industry} 점포당 월평균 추정 매출은 약 {man}만 원입니다 ({s.period}).",
-                "동네·업종 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
+        lines = [f"{name} {q.industry} 가게 한 곳의 한 달 평균 매출(추정)은 약 {man}만 원입니다 ({period_ko(s.period)})."]
+        cmp = seoul_compare(s, q.industry)
+        if cmp:
+            lines.append(cmp)
+        if s.n_stores is not None and s.n_stores < sales_mod.FEW_STORES:
+            lines.append(f"이 동의 {q.industry} 가게가 {s.n_stores}곳뿐이라 평균이 크게 흔들릴 수 있습니다.")
+        return tuple(lines) + ("동네·업종 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
                 "빠져 있어 새로 연 가게가 기대할 매출보다 높을 수 있습니다. 임대료·인건비·재료비를 "
-                "빼기 전 추정 금액이며 수익이 아닙니다.")
+                "빼기 전 추정 금액이며 수익이 아닙니다. 카드 매출로 추정한 값입니다.",)
     if s.status in ("no_sales", "too_few"):
         return ("추정 매출 없음",)
     return ("매출 참고를 불러오지 못했습니다",)
@@ -211,7 +236,7 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
                  f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (대상 업종 전체 "
                  f"{c.overall_rate_2y * 100:.1f}%)."]
         if c.small_sample:
-            lines.append("참고용(표본 부족): 같은 조건 업소가 30곳 미만입니다.")
+            lines.append("참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다.")
     else:
         lines = [head, "같은 조건 업소 집계를 불러오지 못했습니다."]
     secs.append(Section("cohort", "같은 조건 업소의 실제 결과", tuple(lines)))

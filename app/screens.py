@@ -29,9 +29,9 @@ UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
 OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다."
 MAP_NOTICE = "지도를 움직이거나 클릭하면 보는 위치가 카카오로 전송됩니다."
 SEOUL_CENTER = (37.5665, 126.9780)
-DIVERGENCE_CHIP = " · 실측과 다른 이유는 더 알아보기"
-DIVERGENCE_NOTE = ("등급은 자치구·면적·층·가맹까지 반영한 모델 추정이라 같은 조건 실측치와 다를 수 있습니다. "
-                   "판단은 실측치를 먼저 보세요.")
+DIVERGENCE_CHIP = " · 실제 기록과 다른 이유는 더 알아보기"
+DIVERGENCE_NOTE = ("등급은 자치구·면적·층·가맹까지 반영한 모델 추정이라 같은 조건 실제 기록과 다를 수 있습니다. "
+                   "판단은 실제 기록을 먼저 보세요.")
 
 TIMING_LABELS = ["0~6개월", "6~12개월", "12~18개월", "18~24개월", "24~30개월", "30~36개월"]
 
@@ -51,9 +51,9 @@ def survival_chart(df: pd.DataFrame) -> alt.LayerChart:
 def timing_chart(df: pd.DataFrame) -> alt.LayerChart:
     """Closure share per 6-month bin, bins kept in time order, values labelled."""
     base = alt.Chart(df).encode(
-        x=alt.X("구간:N", sort=list(df["구간"]), title=None, axis=alt.Axis(labelAngle=0)),
+        x=alt.X("시기:N", sort=list(df["시기"]), title=None, axis=alt.Axis(labelAngle=0)),
         y=alt.Y("폐업 비율:Q", axis=alt.Axis(format="%", tickCount=4), title=None),
-        tooltip=["구간", alt.Tooltip("폐업 비율:Q", format=".1%")],
+        tooltip=["시기", alt.Tooltip("폐업 비율:Q", format=".1%")],
     )
     bars = base.mark_bar(color=AQUA, stroke=CHART_COLOR, strokeWidth=1, cornerRadiusTopLeft=4, cornerRadiusTopRight=4, size=36)
     text = base.mark_text(dy=-8, fontSize=12, color="#1B2A2C").encode(text=alt.Text("폐업 비율:Q", format=".1%"))
@@ -90,11 +90,11 @@ GEO_ERR = {
 PARTIAL_ERR = {
     "model_load_failed": "위험 등급을 불러오지 못했습니다.",
     "risk_failed": "위험 등급을 불러오지 못했습니다.",
-    "cohort_missing": "같은 조건 실측치가 없습니다.",
+    "cohort_missing": "같은 조건 실제 기록이 없습니다.",
     "sales_unmapped": "매출 참고를 불러오지 못했습니다.",
     "sales_error": "매출 참고를 불러오지 못했습니다.",
     "sales_load_failed": "매출 참고를 불러오지 못했습니다.",
-    "cohort_failed": "같은 조건 실측치를 불러오지 못했습니다.",
+    "cohort_failed": "같은 조건 실제 기록을 불러오지 못했습니다.",
     "history_failed": "호실 이력을 불러오지 못했습니다.",
 }
 FEATURE_LABEL = {"industry": "업종", "gu": "자치구", "area": "면적", "floor": "층", "franchise": "가맹 여부"}
@@ -542,13 +542,13 @@ def render_hero(result) -> None:
             st.markdown("비슷한 가게들의 2년 기록")
         if c is None:
             with st.container(key="hero_head"):
-                st.markdown("같은 조건 실측치를 불러오지 못했어요")
+                st.markdown("같은 조건 실제 기록을 불러오지 못했어요")
         elif c.small_sample:
             with st.container(key="hero_head"):
-                st.markdown("같은 조건 표본이 부족해요")
+                st.markdown("같은 조건 가게가 너무 적어요")
             with st.container(key="hero_basis"):
-                st.markdown(f"{esc(_where(c))}, 표본 {c.n:,}곳뿐이라 비율을 믿기 어려워요")
-            st.caption("참고용(표본 부족)")
+                st.markdown(f"{esc(_where(c))}, 기준 가게가 {c.n:,}곳뿐이라 비율을 믿기 어려워요")
+            st.caption("참고용(기준 가게 부족)")
         else:
             diff = (c.rate_2y - c.overall_rate_2y) * 100
             left, right = st.columns([3.3, 1.5], vertical_alignment="center")
@@ -563,13 +563,13 @@ def render_hero(result) -> None:
             render_pictogram(c.rate_2y)
             with st.container(key="hero_basis"):
                 st.markdown(f"서울 음식점·카페 전체 평균({c.overall_rate_2y * 100:.1f}%)보다 "
-                            f"{abs(diff):.1f}%p {'높아요' if diff >= 0 else '낮아요'} · "
+                            f"{abs(diff):.1f}%포인트 {'높아요' if diff >= 0 else '낮아요'} · "
                             f"업종·면적·층이 같은 가게 {c.n:,}곳 기준 (주소와 무관)")
         if r is not None:
             diverged = r.divergence is not None and bool(r.divergence.sentence)
             with st.container(key="chip_div" if diverged else "chip_ok"):
                 st.markdown(f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}"
-                            + ((" · 실측과 다름" if _guest(result) else chip_tail) if diverged else ""))
+                            + ((" · 실제 기록과 다름" if _guest(result) else chip_tail) if diverged else ""))
 
 
 def factor_summary(risk, franchise: bool) -> str | None:
@@ -607,12 +607,12 @@ def story_title(h, demo: bool = False) -> str:
     years = getattr(h, "operator_years", None)
     n_op = getattr(h, "n_operator_changes", None)
     if years:
-        ops = f"지금 인허가로 운영자 {len(years)}명이 거쳐 갔어요"
+        ops = f"지금 영업 신고로 운영자 {len(years)}명이 거쳐 갔어요"
         if h.n_closed:
             return f"{topic} 가게 {h.n_closed}곳이 문을 닫았고, {ops}"
         return f"{topic} {ops}"
     if n_op:
-        return f"{topic} 지금 인허가로 운영자가 {n_op}번 바뀌었어요"
+        return f"{topic} 지금 영업 신고로 운영자가 {n_op}번 바뀌었어요"
     if h.n_closed:
         return f"{topic} 가게 {h.n_closed}곳이 문을 닫았어요"
     if h.has_open_business:
@@ -655,9 +655,9 @@ def fact_tiles(h, demo: bool = False) -> list[tuple[str, str, str, bool]]:
     years = getattr(h, "operator_years", None)
     n_op = getattr(h, "n_operator_changes", None)
     if years:
-        t1 = (f"{len(years)}명", "지금 인허가 운영자", "지금 인허가 기준" if demo else f"{years[0]}년부터", False)
+        t1 = (f"{len(years)}명", "지금 영업 신고의 운영자", "지금 영업 신고 기준" if demo else f"{years[0]}년부터", False)
     elif n_op is not None:
-        t1 = (f"{int(n_op)}번", "운영자 교체", "지금 인허가 기준", False)
+        t1 = (f"{int(n_op)}번", "운영자 교체", "지금 영업 신고 기준", False)
     else:
         t1 = ("-", "운영자 교체", "정보 없음", False)
     tenures = getattr(h, "operator_tenures", None)
@@ -769,17 +769,17 @@ def render_questions(report, secs, guest: bool = False) -> None:
 
 def by_area_chart(rows) -> alt.LayerChart:
     data = pd.DataFrame({
-        "구간": [f"{r.area_bin}㎡" for r in rows],
+        "면적": [f"{r.area_bin}㎡" for r in rows],
         "폐업률": [float(r.rate_2y) if r.rate_2y is not None else 0.0 for r in rows],
         "내 구간": [bool(r.is_mine) for r in rows],
-        "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족")
+        "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "가게 부족")
                  + (" · 내 조건" if r.is_mine else "") for r in rows],
     })
     base = alt.Chart(data).encode(
-        y=alt.Y("구간:N", sort=list(data["구간"]), title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("면적:N", sort=list(data["면적"]), title=None, axis=alt.Axis(labelAngle=0)),
         x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None,
                 scale=alt.Scale(domain=[0, max(0.05, float(data["폐업률"].max()) * 1.45)])),
-        tooltip=["구간", "라벨"],
+        tooltip=["면적", "라벨"],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, size=18).encode(
         color=alt.condition(alt.datum["내 구간"], alt.value(PRIMARY), alt.value("#B8DFE1")),
@@ -791,7 +791,7 @@ def by_area_chart(rows) -> alt.LayerChart:
 
 def _survival_block(c) -> None:
     if not c.survival:
-        st.info("생존 곡선을 그릴 수 있는 표본이 부족해요.")
+        st.info("그래프를 그릴 만큼 같은 조건 가게가 많지 않아요.")
         return
     months = [k for k in (12, 24, 36) if k in c.survival]
     df = pd.DataFrame({"개업 후": ["0년"] + [f"{k // 12}년" for k in months],
@@ -809,16 +809,16 @@ def render_charts(result) -> None:
         left, right = st.columns(2)
         with left:
             with st.container(key="panel_area"):
-                st.markdown("**면적이 다르면? (과거 실측)**")
+                st.markdown("**면적이 다르면? (과거 실제 기록)**")
                 st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률이에요. 조건을 바꾸면 위험이 줄어든다는 뜻은 아니에요.")
                 st.altair_chart(by_area_chart(rows), width="stretch")
         with right:
             with st.container(key="panel_surv"):
-                st.markdown("**같은 조건 업소의 생존 곡선**")
+                st.markdown("**같은 조건 가게가 버틴 기간**")
                 _survival_block(c)
     else:
         with st.container(key="panel_surv"):
-            st.markdown("**같은 조건 업소의 생존 곡선**")
+            st.markdown("**같은 조건 가게가 버틴 기간**")
             _survival_block(c)
 
 
@@ -827,8 +827,8 @@ OP_CHIP = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상", "now
 OP_SENTENCE = {"ge3y": "3년 넘게 운영하다 넘겼어요", "1to3y": "1~3년 운영하다 넘겼어요",
                "lt1y": "1년도 안 되어 넘겼어요"}
 OP_SENTENCE_UNKNOWN = "운영하다 넘겼어요"
-OP_SAME_LICENCE = "같은 인허가"
-OP_INDUSTRY_NOTE = "업종은 지금 인허가 기준입니다. 지난 운영자의 업종은 기록이 없어 알 수 없습니다."
+OP_SAME_LICENCE = "같은 영업 신고"
+OP_INDUSTRY_NOTE = "업종은 지금 영업 신고 기준입니다. 지난 운영자의 업종은 기록이 없어 알 수 없습니다."
 SHORT_CAVEAT = ("짧은 기간 안에 넘긴 건 창업이 어려웠을 가능성이 있지만, 이 자료로 확정할 수는 없어요. "
                 "상호는 표시하지 않아요.")
 TIMELINE_TITLE = {
@@ -944,17 +944,26 @@ def render_timeline(result, demo: bool = False) -> None:
             st.caption("이 건물에 영업 중인 업소가 있지만 층·호실을 확정하지 못해 운영자 이력은 표시하지 않아요.")
 
 
+
+_PERIOD = re.compile(r"(\d{4})Q([1-4])")
+
+
+def period_ko(period: str | None) -> str:
+    """'2025Q3~2026Q2' -> '2025년 3분기~2026년 2분기'."""
+    return _PERIOD.sub(lambda m: f"{m.group(1)}년 {m.group(2)}분기", period or "")
+
+
 SALES_TAG = "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님"
 LOCK_TITLE = "회원이면 볼 수 있어요"
-LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실측·생존 곡선", "동네 매출 참고")
+LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "동네 매출 참고")
 
 
 def sales_big(sales) -> str | None:
-    """'약 3,860만 원'. 값이 없으면 None."""
+    """'한 달 약 3,860만 원'. 값이 없으면 None."""
     v = getattr(sales, "monthly_sales_per_store", None)
     if getattr(sales, "status", None) != "ok" or not isinstance(v, (int, float)) or isinstance(v, bool)             or not math.isfinite(v):
         return None
-    return f"약 {_round_half_up(v / 1e4):,}만 원"
+    return f"한 달 약 {_round_half_up(v / 1e4):,}만 원"
 
 
 def render_sales(result, secs) -> None:
@@ -972,11 +981,14 @@ def render_sales(result, secs) -> None:
         if big:
             with st.container(key="sales_big"):
                 st.markdown(esc(big))
-            period = getattr(sales, "period", None)
+            dong = "이 동" if _demo() else (getattr(sales, "dong_name", None) or "이 동")
+            period = period_ko(getattr(sales, "period", None))
             with st.container(key="sales_sub"):
-                st.markdown("점포당 월평균" + (f" · {esc(period)}" if period else ""))
+                st.markdown(esc(f"{dong} · {result.query.industry} · 가게 한 곳 한 달 평균"
+                                + (f" · {period}" if period else "")))
         if sec is not None:
-            for line in sec.lines:
+            # 큰 숫자가 있으면 같은 금액을 말하는 첫 문장은 화면에서 뺀다 (리포트·노트에는 남음)
+            for line in (sec.lines[1:] if big else sec.lines):
                 st.caption(esc(line))
         elif not big:
             st.caption("이 동네·업종의 매출 참고 값이 없어요.")
@@ -994,27 +1006,27 @@ def render_lock() -> None:
 def render_more(result, secs) -> None:
     """접힌 '더 알아보기': 차트·실측 문장·이력 상세·등급 근거·서울시 링크."""
     c, r = result.cohort, result.risk
-    with st.expander("더 알아보기 · 면적이 다를 때 · 생존 곡선 · 데이터 기준"):
+    with st.expander("더 알아보기 · 면적이 다를 때 · 가게가 버틴 기간 · 데이터 기준"):
         render_charts(result)
         if c is not None and c.timing:
             labels = TIMING_LABELS[: len(c.timing)]
-            st.caption("폐업 시기: 개업 후 6개월 구간마다 문을 닫은 업소 비율")
-            df = pd.DataFrame({"구간": labels, "폐업 비율": [float(v) for v in c.timing]})
+            st.caption("폐업 시기: 개업 후 6개월마다 문을 닫은 가게 비율")
+            df = pd.DataFrame({"시기": labels, "폐업 비율": [float(v) for v in c.timing]})
             st.altair_chart(timing_chart(df), width="stretch")
         if "cohort" in secs:
             _lines(secs["cohort"])
         _history_detail(result, secs)
         if r is not None and r.divergence is not None and r.divergence.sentence:
-            st.markdown("**등급과 실측치가 다른 이유**")
+            st.markdown("**등급과 실제 기록이 다른 이유**")
             st.markdown(esc(DIVERGENCE_NOTE + " " + r.divergence.sentence))
         if r is not None:
             st.markdown(f"**참고 등급 · {esc(GRADE_LABEL.get(r.grade, '?'))}**")
             line = factor_summary(r, bool(getattr(result.query, "franchise", False)))
             if line:
                 st.caption(esc(line))
-            st.caption("모델 추정이며 실측치를 보조해요.")
+            st.caption("모델 추정이며 실제 기록을 보조해요.")
             if r.factors:
-                st.markdown("**등급 요인**")
+                st.markdown("**등급에 영향을 준 조건**")
                 for f in r.factors:
                     way = "등급을 높이는 쪽" if f.contribution > 0 else "등급을 낮추는 쪽"
                     st.markdown(f"- {esc(FEATURE_LABEL.get(f.feature, f.feature))}: {way}")

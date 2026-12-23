@@ -81,7 +81,7 @@ def test_report_member_vs_guest_and_demo(art_env):
     assert any("구분하지 못합니다" in l for l in hist.lines[1:])
     assert "https://golmok.seoul.go.kr" in text_of(m) and "상계1동" in text_of(m)
     demo = text_of(render_report(apply_tier(full, "member"), True))
-    assert "상계1동" not in demo and "노원구의 이 행정동" in demo
+    assert "상계1동" not in demo and "노원구의 이 동" in demo
     assert "노원구 상계로, 1층" in demo
 
 
@@ -127,7 +127,7 @@ def test_demo_address_no_lot_or_dong(art_env):
         demo = text_of(render_report(apply_tier(full, tier), True))
         assert "노원구 상계로, 1층" in demo
         assert "상계로 12" not in demo and "상계1동" not in demo and "상계동" not in demo
-    assert "노원구의 이 행정동" in text_of(render_report(apply_tier(full, "member"), True))
+    assert "노원구의 이 동" in text_of(render_report(apply_tier(full, "member"), True))
 
 
 def test_no_business_name_or_raw_address(art_env):
@@ -212,3 +212,19 @@ def test_by_area_small_empty_underground():
 def test_report_has_no_label(art_env):
     t = text_of(render_report(run(Q, LOC)))
     assert "업소 A" not in t and "업소 B" not in t
+
+
+def test_sales_seoul_compare_and_few_stores():
+    import pandas as pd
+    from core import sales as sm
+    from core.pipeline import seoul_compare
+    df = pd.DataFrame({"dong_code": ["a", "b", "c", "d"], "dong_name": ["가", "나", "다", "라"],
+                       "industry": ["일식"] * 4, "monthly_sales_per_store": [10e6, 20e6, 30e6, 40e6],
+                       "min_stores": [4, 10, 10, 2], "period": ["2025Q3~2026Q2"] * 4})
+    s = sm.lookup(df, "c", "다", "일식")
+    assert s.status == "ok" and s.n_stores == 10 and s.seoul_median == 20e6 and (s.seoul_rank, s.seoul_n) == (1, 3)
+    assert seoul_compare(s, "일식") == "서울 일식 동네 중간값은 약 2,000만 원이고, 이 동은 상위 33%입니다."
+    few = sm.lookup(df, "a", "가", "일식")
+    assert few.status == "ok" and few.n_stores == 4
+    assert seoul_compare(few, "일식").endswith("하위 33%입니다.")  # lowest of 3
+    assert sm.lookup(df, "d", "라", "일식").status == "too_few"

@@ -144,6 +144,10 @@ class Sales:
     dong_name: Optional[str]
     monthly_sales_per_store: Optional[float]
     period: Optional[str]
+    n_stores: Optional[int] = None
+    seoul_median: Optional[float] = None
+    seoul_rank: Optional[int] = None
+    seoul_n: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -279,7 +283,7 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
     n_op = history.n_operator_changes or 0
     q1_parts = [f"업소 {history.n_closed}곳이 문을 닫았"]
     if n_op:
-        q1_parts.append(f"지금 인허가로 운영자가 {n_op}번 바뀌었")
+        q1_parts.append(f"지금 영업 신고로 운영자가 {n_op}번 바뀌었")
     questions = (
         Question(1, f"이 호실에서 {'고, '.join(q1_parts)}습니다. "
                     "바뀐 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요."),
@@ -294,7 +298,7 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
     if "매출없음" in addr:
         sales = Sales("no_sales", None, None, None)
     else:
-        sales = Sales("ok", loc.dong_name, 38_600_000.0, "2025Q3~2026Q2")
+        sales = Sales("ok", loc.dong_name, 38_600_000.0, "2025Q3~2026Q2", 10, 8_530_000.0, 13, 270)
     if errors:
         sales = None
     return SiteResult(query, loc, cohort, risk, history, questions, sales, errors, "member")
@@ -347,12 +351,13 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     s = result.sales
     if s is not None:
         if s.status == "ok":
-            where = f"{result.location.gu}의 이 행정동" if demo_mode else f"{s.dong_name}"
+            where = f"{result.location.gu}의 이 동" if demo_mode else f"{s.dong_name}"
             secs.append(Section("sales", "동네 매출 참고", (
-                f"{where}의 {result.query.industry} 점포당 월평균 매출은 약 {round(s.monthly_sales_per_store / 1e4):,}만 원입니다 "
-                f"({s.period} 평균, 영업 중 점포 기준, 추정이며 수익이 아닙니다).",)))
+                f"{where}의 {result.query.industry} 가게 한 곳의 한 달 평균 매출(추정)은 약 "
+                f"{round(s.monthly_sales_per_store / 1e4):,}만 원입니다 ({s.period}).",
+                "동네·업종 평균이며 영업 중 점포 기준, 추정이며 수익이 아닙니다.")))
         else:
-            secs.append(Section("sales", "동네 매출 참고", ("이 행정동·업종의 매출 참고 자료가 없습니다 (추정, 수익 아님).",)))
+            secs.append(Section("sales", "동네 매출 참고", ("이 동·업종의 매출 참고 자료가 없습니다 (추정, 수익 아님).",)))
     secs.append(Section("links", "더 보기", ("동네 인구·임대시세는 서울시 상권분석서비스에서 확인하세요.",)))
     secs.append(Section("notice", "안내", ("과거 통계이며 자리의 가치를 평가하지 않습니다.",)))
     return Report(tuple(secs), downloadable=result.tier == "member")
