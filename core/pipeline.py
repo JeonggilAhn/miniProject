@@ -65,7 +65,8 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         log.warning("history failed: %s", type(exc).__name__)
         errors.append("history_failed")
 
-    sales = sales_mod.lookup(art.sales, loc.dong_code, loc.dong_name, query.industry)
+    sales = sales_mod.lookup_area(art.sales, art.sales_trdar, art.trdar_map, loc.road_key,
+                                  loc.dong_code, loc.dong_name, query.industry)
     if sales.status == "unmapped":
         errors.append("sales_unmapped")
     return SiteResult(query, loc, cohort, risk, hist, questions, sales, tuple(errors), "member")
@@ -194,28 +195,51 @@ def period_ko(period: str | None) -> str:
     return _PERIOD.sub(lambda m: f"{m.group(1)}년 {m.group(2)}분기", period or "")
 
 
+# 12/23: 북촌(안국역) 일식은 매출 합이 서울시 화면과 같고 나누는 가게 수만 달랐다(서울시 5, 공개 점포 수 12).
+SALES_SEOUL_NOTE = ("서울시 상권분석서비스 화면과는 나누는 가게 수 기준이 달라, "
+                    "같은 상권이어도 가게 한 곳 평균이 크게 다를 수 있습니다.")
+
+
+def _man(v: float) -> str:
+    return f"{int(math.floor(v / 1e4 + 0.5)):,}"
+
+
 def seoul_compare(s, industry: str) -> str | None:
-    """'서울 일식 동네 중간값은 약 853만 원이고, 이 동은 상위 5%입니다.'"""
+    """'서울 일식 동네 중간값은 약 853만 원이고, 이 동은 상위 5%입니다.' (상권 값이면 '상권 중간값', '이 상권')."""
     if s.seoul_median is None or not s.seoul_rank or not s.seoul_n:
         return None
     med = f"{int(math.floor(s.seoul_median / 1e4 + 0.5)):,}"
     top = s.seoul_rank / s.seoul_n * 100
     bottom = (s.seoul_n - s.seoul_rank + 1) / s.seoul_n * 100
     where = f"상위 {max(1, round(top))}%" if top <= 50 else f"하위 {max(1, round(bottom))}%"
+    if getattr(s, "unit", "dong") == "trdar":
+        return f"서울 {industry} 상권 중간값은 약 {med}만 원이고, 이 상권은 {where}입니다."
     return f"서울 {industry} 동네 중간값은 약 {med}만 원이고, 이 동은 {where}입니다."
 
 
 def _sales_lines(s, q: SiteQuery, loc: Location, demo: bool) -> tuple[str, ...]:
-    name = f"{loc.gu}의 이 동" if demo else (s.dong_name or "이 동")
+    dong = f"{loc.gu}의 이 동" if demo else (s.dong_name or "이 동")
+    trdar = getattr(s, "unit", "dong") == "trdar"
+    if trdar:
+        name = (f"{loc.gu}의 이 상권" if demo else f"{s.area_name} 상권") + (f"({s.area_type})" if s.area_type else "")
+    else:
+        name = dong
     if s.status == "ok":
-        man = f"{int(math.floor(s.monthly_sales_per_store / 1e4 + 0.5)):,}"  # same half-up as app sales_big
-        lines = [f"{name} {q.industry} 가게 한 곳의 한 달 평균 매출(추정)은 약 {man}만 원입니다 ({period_ko(s.period)})."]
+        man = _man(s.monthly_sales_per_store)  # same half-up as app sales_big
+        basis = f", {s.n_stores}곳 기준" if s.n_stores else ""
+        lines = [f"{name} {q.industry} 가게 한 곳의 한 달 평균 매출(추정)은 약 {man}만 원입니다 "
+                 f"({period_ko(s.period)}{basis})."]
+        if trdar and getattr(s, "dong_monthly", None):
+            lines.append(f"{dong} 전체 평균은 약 {_man(s.dong_monthly)}만 원입니다.")
         cmp = seoul_compare(s, q.industry)
         if cmp:
             lines.append(cmp)
         if s.n_stores is not None and s.n_stores < sales_mod.FEW_STORES:
-            lines.append(f"이 동의 {q.industry} 가게가 {s.n_stores}곳뿐이라 평균이 크게 흔들릴 수 있습니다.")
-        return tuple(lines) + ("동네·업종 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
+            unit_word = "상권" if trdar else "동"
+            lines.append(f"이 {unit_word}의 {q.industry} 가게가 {s.n_stores}곳뿐이라 평균이 크게 흔들릴 수 있습니다.")
+        if trdar:
+            lines.append(SALES_SEOUL_NOTE)
+        return tuple(lines) + (("상권·업종" if trdar else "동네·업종") + " 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
                 "빠져 있어 새로 연 가게가 기대할 매출보다 높을 수 있습니다. 임대료·인건비·재료비를 "
                 "빼기 전 추정 금액이며 수익이 아닙니다. 카드 매출로 추정한 값입니다.",)
     if s.status in ("no_sales", "too_few"):

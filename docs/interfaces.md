@@ -120,6 +120,13 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 `min_stores < 3`인 행은 `monthly_sales_per_store`를 null로 저장합니다.
 점포당 월평균 추정 매출이 100만 원 미만(`MIN_MONTHLY_SALES = 1_000_000`)인 행도 null로 저장합니다(12/23 결정: 카드 결제 표본이 점포 수에 비해 적은 칸으로 보고 "추정 매출 없음" 처리, 77칸 내외).
 
+### 2.5.1 `trdar_map.parquet`, `sales_trdar.parquet` (12/23 상권 단위 매출, 선택)
+`analysis/trdar.py build`가 만듭니다(원본: 서울시 상권분석서비스 영역-상권 SHP·추정매출-상권·점포-상권). 두 파일이 없거나 읽기에 실패하면 core는 행정동 값만 씁니다(오류 코드 없음).
+
+- `trdar_map`: `road_key`(spots와 같은 키), `trdar_cd`(str), `trdar_name`, `trdar_type`(골목상권·발달상권·전통시장·관광특구). 건물 대표 좌표(EPSG:5174→5181)가 든 상권 다각형, 겹치면 면적 작은 쪽. 음식점 건물의 81.8%가 상권 안.
+- `sales_trdar`: `trdar_cd`, `trdar_name`, `industry`, `monthly_sales_per_store`, `min_stores`, `period`, `built_at`. 규칙은 `sales_dong`과 같음(÷3, 100만 원 하한, 4분기 모두 3곳 이상, 아니면 null). 값 있는 칸 38.1%.
+- 조회(`core/sales.lookup_area`): road_key → 상권 → (상권, 업종) 값이 있으면 상권 값(`unit="trdar"`), 없으면 동 값. 상권 값일 때 같은 동 값은 `dong_monthly`로 비교 한 줄. 서울 중간값·순위는 같은 단위끼리(상권은 상권끼리).
+
 ### 2.6 `manifest.json`
 ```json
 {"schema_version": 1, "built_at": "...",
@@ -289,8 +296,12 @@ class Sales:
     seoul_median: float | None = None  # 12/23: 같은 업종 서울 동네(점포 3곳 이상) 중간값
     seoul_rank: int | None = None      # 12/23: 그 동네들 중 순위(1 = 가장 높음)
     seoul_n: int | None = None
+    unit: str = "dong"                 # 12/23: "trdar"(상권) | "dong"(행정동)
+    area_name: str | None = None       # 상권 이름(unit == "trdar"). 시연 모드 화면·리포트는 "이 상권"
+    area_type: str | None = None       # 골목상권 | 발달상권 | 전통시장 | 관광특구
+    dong_monthly: float | None = None  # 상권 값일 때 같은 동 값(비교 한 줄)
 ```
-- 12/23 표기: 기간은 "2025년 3분기~2026년 2분기", 화면 큰 숫자는 "한 달 약 ○만 원" + "동 · 업종 · 가게 한 곳 한 달 평균 · 기간" 한 줄(같은 금액 문장은 화면에서 생략, 리포트에는 유지). 리포트 매출 문장 2번째 줄은 "서울 {업종} 동네 중간값은 약 ○만 원이고, 이 동은 상위/하위 n%입니다."
+- 12/23 표기: 기간은 "2025년 3분기~2026년 2분기", 화면 큰 숫자는 "한 달 약 ○만 원" + "동 · 업종 · 가게 한 곳 한 달 평균 · 기간" 한 줄(같은 금액 문장은 화면에서 생략, 리포트에는 유지). 상권 값이면 한 줄이 "{상권} 상권 · 업종 · 가게 한 곳 한 달 평균 · n곳 기준 · 기간"이고 리포트에 "{동} 전체 평균은 약 ○만 원입니다."가 붙음. 리포트 매출 문장의 서울 비교 줄은 "서울 {업종} 동네 중간값은 약 ○만 원이고, 이 동은 상위/하위 n%입니다."
 
 ### 3.5 `apply_tier` 규칙 (7장 비즈니스 모델)
 | 필드 | guest | member |

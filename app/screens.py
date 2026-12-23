@@ -958,6 +958,13 @@ LOCK_TITLE = "회원이면 볼 수 있어요"
 LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "동네 매출 참고")
 
 
+def sales_area_label(sales, demo: bool = False) -> str:
+    """'북촌(안국역) 상권' | '이 상권'(시연) | '가회동' | '이 동'(시연)."""
+    if getattr(sales, "unit", "dong") == "trdar":
+        return "이 상권" if demo else f"{getattr(sales, 'area_name', None) or '이'} 상권"
+    return "이 동" if demo else (getattr(sales, "dong_name", None) or "이 동")
+
+
 def sales_big(sales) -> str | None:
     """'한 달 약 3,860만 원'. 값이 없으면 None."""
     v = getattr(sales, "monthly_sales_per_store", None)
@@ -981,11 +988,11 @@ def render_sales(result, secs) -> None:
         if big:
             with st.container(key="sales_big"):
                 st.markdown(esc(big))
-            dong = "이 동" if _demo() else (getattr(sales, "dong_name", None) or "이 동")
             period = period_ko(getattr(sales, "period", None))
+            n = getattr(sales, "n_stores", None)
             with st.container(key="sales_sub"):
-                st.markdown(esc(f"{dong} · {result.query.industry} · 가게 한 곳 한 달 평균"
-                                + (f" · {period}" if period else "")))
+                st.markdown(esc(f"{sales_area_label(sales, _demo())} · {result.query.industry} · 가게 한 곳 한 달 평균"
+                                + (f" · {n}곳 기준" if n else "") + (f" · {period}" if period else "")))
         if sec is not None:
             # 큰 숫자가 있으면 같은 금액을 말하는 첫 문장은 화면에서 뺀다 (리포트·노트에는 남음)
             for line in (sec.lines[1:] if big else sec.lines):

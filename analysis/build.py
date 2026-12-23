@@ -164,8 +164,11 @@ def main(root="."):
     # 9. manifest(마지막)
     files = {}
     for name in ["spots.parquet", "cohort_table.parquet", "closure_model.joblib", "model_meta.json",
-                 "grade_cuts.json", "baseline.json", "sales_dong.parquet"]:
+                 "grade_cuts.json", "baseline.json", "sales_dong.parquet",
+                 "trdar_map.parquet", "sales_trdar.parquet"]:  # 뒤 둘은 python -m analysis.trdar build 산출물(있을 때만)
         p = out / name
+        if not p.exists() and name in ("trdar_map.parquet", "sales_trdar.parquet"):
+            continue
         info = {"sha256": sha256_file(p)}
         if name.endswith(".parquet"):
             info["rows"] = int(pq.ParquetFile(p).metadata.num_rows)

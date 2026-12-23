@@ -145,6 +145,10 @@ class Sales:
     seoul_median: float | None = None    # median of this industry over Seoul dongs shown (min_stores >= 3)
     seoul_rank: int | None = None        # 1 = highest among those dongs
     seoul_n: int | None = None           # number of those dongs
+    unit: str = "dong"                   # 12/23: "trdar"(상권) | "dong"(행정동)
+    area_name: str | None = None              # 상권 이름 (unit == "trdar")
+    area_type: str | None = None              # 골목상권 | 발달상권 | 전통시장 | 관광특구
+    dong_monthly: float | None = None           # 비교용 같은 동 값 (unit == "trdar"이고 동 값이 있을 때)
 
 
 @dataclass(frozen=True)

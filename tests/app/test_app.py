@@ -784,7 +784,7 @@ def test_demo_mode_sales_sentence_uses_gu():
 def test_sales_panel_ok_and_none():
     t = _clean(_run("노원로 1"))
     assert "동네 매출 참고(보조)" in t and "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" in t
-    assert "약 3,860만 원" in t and "가게 한 곳 한 달 평균 · 2025년 3분기~2026년 2분기" in t and t.count("3,860만") == 1
+    assert "약 3,860만 원" in t and "가게 한 곳 한 달 평균 · 10곳 기준 · 2025년 3분기~2026년 2분기" in t and t.count("3,860만") == 1
     assert "추정이며 수익이 아닙니다" in t
     t = _clean(_run("노원로 매출없음"))
     assert "동네 매출 참고(보조)" in t and "매출 참고 자료가 없습니다" in t and "만 원" not in t

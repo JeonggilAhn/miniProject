@@ -22,6 +22,8 @@ SPOTS_COLS = {"road_key", "jibun_key", "floors", "area", "industry", "open_date"
 COHORT_COLS = {"industry", "area_bin", "underground", "n", "rate_2y", "km_12", "km_24", "km_36",
                "timing", "at_risk_36", "xbar_z", "cell_grade"}
 SALES_COLS = {"dong_code", "dong_name", "industry", "monthly_sales_per_store", "min_stores", "period"}
+TRDAR_MAP_COLS = {"road_key", "trdar_cd", "trdar_name", "trdar_type"}
+TRDAR_SALES_COLS = {"trdar_cd", "trdar_name", "industry", "monthly_sales_per_store", "min_stores", "period"}
 
 
 @dataclass
@@ -39,6 +41,8 @@ class Artifacts:
     model: ModelBundle | None = None
     sales: pd.DataFrame | None = None
     errors: tuple[str, ...] = field(default_factory=tuple)
+    trdar_map: pd.DataFrame | None = None     # 12/23: road_key -> 상권 (optional)
+    sales_trdar: pd.DataFrame | None = None   # 12/23: 상권 x 업종 매출 (optional)
 
 
 def data_dir() -> Path:
@@ -124,7 +128,15 @@ def load_artifacts(base: Path | None = None) -> Artifacts:
     except Exception as exc:
         log.warning("sales load failed: %s", type(exc).__name__)
         errors.append("sales_load_failed")
-    return Artifacts(spots, cohort, baseline, model, sales, tuple(errors))
+    trdar_map = sales_trdar = None
+    if (base / "trdar_map.parquet").exists() and (base / "sales_trdar.parquet").exists():
+        try:  # optional: missing files mean "dong only"; broken files fall back to dong too
+            trdar_map = _read_parquet(base, manifest, "trdar_map.parquet", TRDAR_MAP_COLS)
+            sales_trdar = _read_parquet(base, manifest, "sales_trdar.parquet", TRDAR_SALES_COLS)
+        except Exception as exc:
+            log.warning("trdar load failed: %s", type(exc).__name__)
+            trdar_map = sales_trdar = None
+    return Artifacts(spots, cohort, baseline, model, sales, tuple(errors), trdar_map, sales_trdar)
 
 
 @lru_cache(maxsize=4)

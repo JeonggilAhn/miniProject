@@ -148,6 +148,10 @@ class Sales:
     seoul_median: Optional[float] = None
     seoul_rank: Optional[int] = None
     seoul_n: Optional[int] = None
+    unit: str = "dong"                   # 12/23: "trdar"(상권) | "dong"(행정동)
+    area_name: Optional[str] = None              # 상권 이름 (unit == "trdar")
+    area_type: Optional[str] = None              # 골목상권 | 발달상권 | 전통시장 | 관광특구
+    dong_monthly: Optional[float] = None           # 비교용 같은 동 값 (unit == "trdar"이고 동 값이 있을 때)
 
 
 @dataclass(frozen=True)
