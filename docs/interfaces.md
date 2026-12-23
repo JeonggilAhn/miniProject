@@ -357,16 +357,29 @@ class Report:
 
 ---
 
-## 5. MCP 도구 (`mcp_server/`, 5.3)
+## 5. CLI·skill (12/23 결정: MCP SDK 없이 CLI + skill, MCP는 설계만 발표)
 
-| 도구 | 인자 | 반환 |
+`mcp` 패키지는 설치하지 않습니다. Claude Code에서는 skill(`skills/site-report/SKILL.md`)이 아래 CLI를 터미널로 실행해 결과를 받습니다. 반환 규칙은 MCP 설계(아래 표)와 같습니다.
+
+```
+python -m core.cli report  --address "<주소>" --floor 1 --area 30 --industry 한식 [--franchise] [--demo] [--tier member|guest] [--json]
+python -m core.cli history --address "<주소>" --floor 1 --area 30 [--json]
+```
+
+| 명령 | 출력 | MCP 설계상 도구 |
 |---|---|---|
-| `site_report` | `address: str, floor: int, area: float, industry: str, franchise: bool` | `render_report(apply_tier(run(...), "member"))`의 섹션 문장. 코드값·숫자·템플릿 문장만 |
-| `get_spot_history` | `address: str, floor: int, area: float` | `SpotHistory` 요약(level, n_closed, mean_months, since_year, has_open_business, entries의 업종·연월·개월) |
+| `report` | `render_report(apply_tier(run(...), tier), demo_mode)`의 섹션 제목·문장. `--json`이면 `{"sections":[{"key","title","lines"}], "tier", "errors"}` | `site_report` |
+| `history` | `SpotHistory` 요약: level, n_closed, mean_months, since_year, has_open_business, n_operator_changes, operator_years(지금 운영자 시작 연도까지), entries의 업종·연·개월 | `get_spot_history` |
 
-- 인자는 모두 `validate_input`을 거칩니다.
-- 주소는 1건만 받습니다.
-- 상호, 원주소, 카카오 원응답은 반환하지 않습니다.
+- 인자는 모두 `validate_input`을 거칩니다. 주소는 1건만 받습니다.
+- 상호, 인허가번호, 변경일, 대표자명, 원주소 문자열, 카카오 원응답은 출력하지 않습니다(코드값·숫자·템플릿 문장만).
+- 종료 코드: 0 성공, 2 입력 오류(`InputError` 코드 출력), 3 주소 오류(`GeocodeError` 코드), 4 산출물 오류.
+- 키 값은 출력하지 않습니다. 키는 `core.load_runtime_keys()`로 읽습니다.
+
+### 5.1 데모 캐시 (5.6 보안)
+- `scripts/build_demo_cache.py --addresses <파일>`: 데모 주소 5건을 `geocode`해 `Location` 파생 값(road_key, jibun_key, gu, dong_code, dong_name, lat, lng)만 `data/processed/demo_cache/<sha256(정규화 주소)[:16]>.json`에 저장. 주소 원문·카카오 원응답은 저장하지 않음. 주소 목록 파일은 `data/` 아래에 둠(커밋 안 함).
+- `geocode`는 카카오 호출이 실패(`error`·`timeout`·`quota`·`no_key`)하면 같은 해시의 데모 캐시가 있을 때 그 값을 반환합니다. `not_found`·`outside_seoul`·`auth`는 캐시를 보지 않습니다.
+- 캐시는 데모 5건만. 일반 주소는 저장하지 않습니다.
 
 ---
 
