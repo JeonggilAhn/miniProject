@@ -750,7 +750,8 @@ def fact_tiles(h, demo: bool = False) -> list[tuple[str, str, str, bool]]:
     n_op = getattr(h, "n_operator_changes", None)
     n_open = getattr(h, "n_open", None)
     if n_open:
-        t1 = (f"{n_open}곳", "지금 영업 중인 가게", "가게별 교체는 아래", False)
+        sub = "가게별 교체는 아래" if getattr(h, "open_businesses", None) else "회원 보기"
+        t1 = (f"{n_open}곳", "지금 영업 중인 가게", sub, False)
     elif years:
         t1 = (f"{len(years)}명", "지금 영업 신고의 운영자", "지금 영업 신고 기준" if demo else f"{years[0]}년부터", False)
     elif n_op is not None:

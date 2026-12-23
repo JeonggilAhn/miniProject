@@ -909,3 +909,13 @@ def test_timing_labels_match_cohort_edges():
 def test_area_mismatch_float_boundary():
     h = N(level="floor", floor_areas=(115.0,))
     assert screens.area_mismatch(N(history=h, query=N(area=100.0))) == ()
+
+
+def test_guest_open_list_tile_says_member_view():
+    h_guest = N(level="floor", operator_years=None, n_operator_changes=None, operator_tenures=None,
+                n_open=3, open_businesses=None, entries=None, n_closed=1, mean_months=10.0)
+    assert screens.fact_tiles(h_guest)[0] == ("3곳", "지금 영업 중인 가게", "회원 보기", False)
+    h_member = N(level="floor", operator_years=None, n_operator_changes=None, operator_tenures=None,
+                 n_open=3, open_businesses=(N(area=33.0, industry="한식", n_changes=1),),
+                 entries=(), n_closed=1, mean_months=10.0)
+    assert screens.fact_tiles(h_member)[0] == ("3곳", "지금 영업 중인 가게", "가게별 교체는 아래", False)
