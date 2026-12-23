@@ -76,8 +76,8 @@ def test_sales_old_code_mapping_and_failure():
     assert failed == ["11999999"]
     ok = out[(out.industry == "한식") & out.dong_code.isin(["11740525", "11740526"])]
     assert len(ok) == 2 and ok.monthly_sales_per_store.notna().all()
-    assert out[out.dong_code == "11999999"].monthly_sales_per_store.isna().all()
-    assert len(out) == 3 * 7 and set(out.columns) == {"dong_code", "dong_name", "industry", "monthly_sales_per_store",
+    assert out[out.dong_code == "11999999"].empty  # 매핑 실패 동은 저장하지 않음
+    assert len(out) == 2 * 7 and set(out.columns) == {"dong_code", "dong_name", "industry", "monthly_sales_per_store",
                                                       "min_stores", "period", "built_at"}
 
 

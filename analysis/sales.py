@@ -43,26 +43,25 @@ def build_sales(sales: pd.DataFrame, stores: pd.DataFrame, dongs: dict, built_at
         src = code if code in known else OLD.get(code)
         if src is None or src not in known:
             failed.append(code)
-            src = None
+            continue  # 매핑 실패 동은 저장하지 않음(core가 표에 없는 코드로 구분)
         for ind, comps in SVC.items():
-            min_n, sum_s, sum_n, ok = 0, 0.0, 0.0, src is not None
-            if src is not None:
-                per_comp_min, complete = [], True
-                for comp in comps:
-                    ns = [t_idx.get((src, comp, q)) for q in QUARTERS]
-                    ss = [s_idx.get((src, comp, q)) for q in QUARTERS]
-                    if any(v is None or pd.isna(v) for v in ns):
-                        per_comp_min.append(0)
-                        complete = False
-                        continue
-                    per_comp_min.append(int(min(ns)))
-                    sum_n += float(sum(ns))
-                    if any(v is None or pd.isna(v) for v in ss):
-                        complete = False
-                    else:
-                        sum_s += float(sum(ss))
-                min_n = min(per_comp_min)
-                ok = complete and min_n >= MIN_STORES and sum_n > 0
+            min_n, sum_s, sum_n, ok = 0, 0.0, 0.0, True
+            per_comp_min, complete = [], True
+            for comp in comps:
+                ns = [t_idx.get((src, comp, q)) for q in QUARTERS]
+                ss = [s_idx.get((src, comp, q)) for q in QUARTERS]
+                if any(v is None or pd.isna(v) for v in ns):
+                    per_comp_min.append(0)
+                    complete = False
+                    continue
+                per_comp_min.append(int(min(ns)))
+                sum_n += float(sum(ns))
+                if any(v is None or pd.isna(v) for v in ss):
+                    complete = False
+                else:
+                    sum_s += float(sum(ss))
+            min_n = min(per_comp_min)
+            ok = complete and min_n >= MIN_STORES and sum_n > 0
             val = sum_s / sum_n / MONTHS_PER_QUARTER if ok else None
             if val is not None and val < MIN_MONTHLY_SALES:
                 val = None  # 카드 표본이 점포 수에 비해 적은 칸(source_checks.md)
