@@ -80,7 +80,8 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
         raise ValueError("bad_tier")
     cohort = replace(result.cohort, survival=None, timing=None, by_area=None) if result.cohort else None
     risk = replace(result.risk, factors=None) if result.risk else None
-    hist = replace(result.history, entries=None, operator_sure=None, n_operator_changes_sure=None) if result.history else None
+    hist = replace(result.history, entries=None, operator_sure=None, n_operator_changes_sure=None,
+                   open_businesses=None) if result.history else None
     questions = result.questions[:1] if result.questions is not None else None
     return replace(result, cohort=cohort, risk=risk, history=hist, questions=questions,
                    sales=None, tier="guest")
@@ -136,6 +137,22 @@ def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
         return ()
     areas = ", ".join(f"{a:g}㎡" for a in h.floor_areas)
     return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
+
+
+def _open_list_lines(h: SpotHistory) -> tuple[str, ...]:
+    """12/23: 영업 중 2곳 이상이면 가게별 '면적 업종: 교체 n번'. 상호·연도 없음."""
+    if not h.open_businesses:
+        return ()
+    where = "같은 층" if h.level == "floor" else "이 호실 기록"
+    items = []
+    for b in h.open_businesses:
+        area = f"{b.area:g}㎡ " if b.area is not None else "면적 기록 없음 "
+        cnt = "교체 정보 없음" if b.n_changes is None else (f"운영자 교체 {b.n_changes}번" if b.n_changes else "운영자 교체 없음")
+        items.append(f"{area}{b.industry}: {cnt}")
+    more = f" 외 {h.n_open - len(h.open_businesses)}곳" if h.n_open and h.n_open > len(h.open_businesses) else ""
+    line = (f"{where}에 영업 중 가게가 {h.n_open}곳이라 어느 가게 자리인지는 계약서 면적으로 확인하세요. "
+            + " / ".join(items) + more + ".")
+    return (line, OPERATOR_NOTE) if any(b.n_changes for b in h.open_businesses) else (line,)
 
 
 def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
@@ -282,7 +299,7 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
                       "building": " 같은 건물에 영업 중인 업소가 있습니다."}.get(
                 h.level, " 현재 영업 중인 업소가 있습니다.")
         if result.tier != "guest":
-            hl.extend(_operator_lines(h))
+            hl.extend(_open_list_lines(h) or _operator_lines(h))
             hl.extend(_floor_area_lines(h, q.area))
     else:
         hl = ["호실 이력을 불러오지 못했습니다."]

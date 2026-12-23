@@ -124,8 +124,18 @@ class SpotHistory:
     operator_years: tuple[int, ...] | None = None  # 12/22: 인허가 연도 + 교체 연도(연도만). 운영자 k = years[k-1]~years[k], 마지막은 지금 운영자 시작 연도
     operator_sure: tuple[bool, ...] | None = None  # 12/22: 교체마다 확실 여부, 순서대로
     operator_short_share: float | None = None  # 12/22: 서울 같은 업종 지난 운영자 중 1년 안에 넘긴 비율
+    open_businesses: tuple["OpenBusiness", ...] | None = None  # 12/23: spot/floor에 영업 중 2곳 이상일 때 가게별(면적 순, 최대 5)
+    n_open: int | None = None                # 12/23: 그때 영업 중 가게 수(5곳 넘으면 목록보다 큼)
     building_floors: tuple[int, ...] | None = None  # 12/23: building 판정일 때 이 건물에 기록된 층(작은 순, 최대 8개). 층 다시 고르기 안내용
     floor_areas: tuple[float, ...] | None = None  # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 최대 5개)
+
+
+@dataclass(frozen=True)
+class OpenBusiness:
+    """12/23: 같은 호실·층에 영업 중 인허가가 2곳 이상일 때 가게별 한 줄. 상호·연도·인허가번호 없음."""
+    area: float | None                 # 기록 면적(㎡)
+    industry: str
+    n_changes: int | None              # 지금 영업 신고로 운영자 교체 수. None = 교체 정보 없음(미연결·애매)
 
 
 @dataclass(frozen=True)

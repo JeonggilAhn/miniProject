@@ -664,7 +664,10 @@ def fact_tiles(h, demo: bool = False) -> list[tuple[str, str, str, bool]]:
     """숫자 타일 3칸: (큰 값, 라벨, 보조 줄, 주의(보라) 강조 여부). 날짜는 연도까지만, 시연 모드는 연도 없음."""
     years = getattr(h, "operator_years", None)
     n_op = getattr(h, "n_operator_changes", None)
-    if years:
+    n_open = getattr(h, "n_open", None)
+    if n_open:
+        t1 = (f"{n_open}곳", "지금 영업 중인 가게", "가게별 교체는 아래", False)
+    elif years:
         t1 = (f"{len(years)}명", "지금 영업 신고의 운영자", "지금 영업 신고 기준" if demo else f"{years[0]}년부터", False)
     elif n_op is not None:
         t1 = (f"{int(n_op)}번", "운영자 교체", "지금 영업 신고 기준", False)
@@ -716,6 +719,31 @@ def render_facts(result) -> None:
         body = [line.rstrip(".") for line in story_body(h)
                 if not line.startswith(("문을 닫은", "폐업 기록"))]
         st.caption(" · ".join([LEVEL_LABEL.get(h.level, "확인 불가")] + [esc(x) for x in body]))
+        render_open_list(h)
+
+
+def open_list_rows(h) -> list[str]:
+    """12/23: 영업 중 2곳 이상일 때 '33㎡ 한식 · 운영자 교체 2번'. 상호·연도 없음."""
+    rows = []
+    for b in getattr(h, "open_businesses", None) or ():
+        area = f"{b.area:g}㎡" if b.area is not None else "면적 기록 없음"
+        cnt = ("교체 정보 없음" if b.n_changes is None
+               else f"운영자 교체 {b.n_changes}번" if b.n_changes else "운영자 교체 없음")
+        rows.append(f"{area} {b.industry} · {cnt}")
+    return rows
+
+
+def render_open_list(h) -> None:
+    rows = open_list_rows(h)
+    if not rows:
+        return
+    where = "같은 층" if h.level == "floor" else "이 호실 기록"
+    more = (h.n_open or 0) - len(rows)
+    with st.container(key="openlist"):
+        st.markdown(f"**{where} 영업 중 가게 {h.n_open}곳** · 어느 가게 자리인지는 계약서 면적으로 확인하세요")
+        st.markdown("\n".join(f"- {esc(r)}" for r in rows) + (f"\n- 외 {more}곳" if more > 0 else ""))
+        if any(getattr(b, "n_changes", None) for b in h.open_businesses):
+            st.caption("운영자 교체는 양도(권리금 거래)를 뜻하며, 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못해요.")
 
 
 def _history_detail(result, secs) -> None:

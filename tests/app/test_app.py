@@ -846,3 +846,11 @@ def test_floor_mismatch_only_for_building():
     assert screens.floor_mismatch(N(history=b, query=q)) == (-1, 1, 2)
     assert screens.floor_mismatch(N(history=b, query=N(floor=1))) == ()
     assert screens.floor_mismatch(N(history=N(level="spot", building_floors=None), query=q)) == ()
+
+
+def test_open_list_when_several_open_businesses():
+    t = _clean(_run("노원로 여러가게"))
+    assert "같은 층 영업 중 가게 3곳" in t and "계약서 면적으로 확인" in t
+    assert "21㎡ 분식 · 교체 정보 없음" in t and "33㎡ 한식 · 운영자 교체 2번" in t and "58.5㎡ 카페 · 운영자 교체 없음" in t
+    g = _clean(_set_view(_run("노원로 여러가게"), tier="비회원"))
+    assert "33㎡ 한식" not in g  # 비회원은 목록 없음

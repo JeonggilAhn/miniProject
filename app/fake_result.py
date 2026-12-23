@@ -126,10 +126,19 @@ class SpotHistory:
     operator_scope: Optional[str] = None
     operator_tenures: Optional[tuple] = None
     operator_short_share: Optional[float] = None
+    open_businesses: Optional[tuple] = None
+    n_open: Optional[int] = None
     building_floors: Optional[tuple] = None
     floor_areas: Optional[tuple] = None
     operator_years: Optional[tuple] = None
     operator_sure: Optional[tuple] = None
+
+
+@dataclass(frozen=True)
+class OpenBusiness:
+    area: Optional[float]
+    industry: str
+    n_changes: Optional[int]
 
 
 @dataclass(frozen=True)
@@ -282,6 +291,10 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
                               operator_years=(2005, 2012, 2013, 2015, 2016),
                               operator_sure=(True, False, True, False),
                               operator_scope="floor" if history.level == "floor" else "spot")
+        elif "여러가게" in addr and history.level != "building":
+            history = replace(history, level="floor", has_open_business=True, n_open=3, open_industry=None,
+                              open_businesses=(OpenBusiness(21.0, "분식", None), OpenBusiness(33.0, "한식", 2),
+                                               OpenBusiness(58.5, "카페", 0)))
         elif "미연결" in addr and history.level != "building" and history.has_open_business:
             history = replace(history, operator_info="unlinked")
     n_op = history.n_operator_changes or 0
@@ -318,7 +331,7 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
     if r is not None:
         r = replace(r, factors=None)
     if h is not None:
-        h = replace(h, entries=None, operator_sure=None, n_operator_changes_sure=None)
+        h = replace(h, entries=None, operator_sure=None, n_operator_changes_sure=None, open_businesses=None)
     qs = result.questions[:1] if result.questions else result.questions
     return replace(result, cohort=c, risk=r, history=h, questions=qs, sales=None, tier="guest")
 
