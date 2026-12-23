@@ -930,3 +930,8 @@ def test_map_msg_hides_address_when_demo_toggled_later(fake_map):
     at.run()
     msgs = [s.value for s in at.success]
     assert msgs and all("가상로" not in m for m in msgs) and screens.MAP_OK_DEMO in msgs
+
+
+def test_narrow_width_css_rule():
+    from app import style
+    assert "@media (max-width: 640px)" in style.CSS and "flex-wrap: wrap !important" in style.CSS
