@@ -153,6 +153,38 @@ def verify(key: str, n: int, seed: int = 0) -> None:
           f"mean row overlap {sum(overlap) / n:.3f}; saved Seoul rows still match {same_saved}/{n}")
 
 
+INDUSTRY_NAMES = frozenset((
+    "간이주점", "감성주점", "경양식", "과자점", "기타", "기타 휴게음식점", "김밥(도시락)", "까페", "냉면집", "다방",
+    "떡카페", "라이브카페", "복어취급", "분식", "뷔페식", "식육(숯불구이)", "아이스크림", "외국음식전문점(인도,태국등)",
+    "일반조리판매", "일식", "전통찻집", "정종/대포집/소주방", "중국식", "커피숍", "키즈카페", "탕류(보신용)",
+    "통닭(치킨)", "패밀리레스트랑", "패스트푸드", "푸드트럭", "한식", "호프/통닭", "횟집"))
+
+
+def probe_industry(key: str, n: int, seed: int = 0) -> None:
+    """Fetch n random pages (all regions) and count changes whose before/after is an industry name.
+
+    Prints counts and industry-name pairs only (category names, not personal data). Nothing is saved.
+    """
+    import random
+    from collections import Counter
+    total, _ = fetch(key, 1)
+    pages = random.Random(seed).sample(range(1, math.ceil(total / ROWS) + 1), n)
+    rows = hit = 0
+    pairs, reasons = Counter(), Counter()
+    for p in pages:
+        _, items = fetch(key, p)
+        for it in items:
+            rows += 1
+            bf, af = str(it.get("CHNG_BF_CN") or "").strip(), str(it.get("CHNG_AF_CN") or "").strip()
+            if bf in INDUSTRY_NAMES or af in INDUSTRY_NAMES:
+                hit += 1
+                pairs[(bf if bf in INDUSTRY_NAMES else "?", af if af in INDUSTRY_NAMES else "?")] += 1
+                reasons[str(it.get("CHNG_PRVNS") or "")[:10]] += 1
+    print(f"probe {n} pages: {rows:,} rows, industry-name changes {hit:,} ({hit / max(rows, 1):.2%})")
+    print("top pairs:", pairs.most_common(12))
+    print("reasons:", reasons.most_common(5))
+
+
 def main() -> int:
     for name in ("urllib3", "requests"):  # retry logs would carry the key-bearing URL
         logging.getLogger(name).setLevel(logging.ERROR)
@@ -161,6 +193,7 @@ def main() -> int:
     ap.add_argument("--limit-pages", type=int, default=0)
     ap.add_argument("--merge-only", action="store_true")
     ap.add_argument("--verify", type=int, default=0, help="refetch N random pages and compare")
+    ap.add_argument("--probe-industry", type=int, default=0, help="count industry-name changes on N random pages")
     a = ap.parse_args()
     PAGES.mkdir(parents=True, exist_ok=True)
     if a.merge_only:
@@ -170,6 +203,9 @@ def main() -> int:
     key = _key()
     if a.verify:
         verify(key, a.verify)
+        return 0
+    if a.probe_industry:
+        probe_industry(key, a.probe_industry)
         return 0
     t0 = time.time()
     total, first = fetch(key, 1)
