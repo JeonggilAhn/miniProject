@@ -195,6 +195,18 @@ def validate_areas(areas: pd.DataFrame, root="."):
     return hit, tot, len(c)
 
 
+MIN_CENTROID_SHARE = 0.95
+
+
+def check_centroid_share(hit: int, tot: int, minimum: float = MIN_CENTROID_SHARE) -> float:
+    """좌표계 점검: 중심점이 자기 다각형 안인 비율이 minimum 미만이면 SystemExit(비 0)."""
+    share = hit / tot if tot else 0.0
+    if share < minimum:
+        raise SystemExit(f"좌표계 점검 실패: 영역 중심점이 자기 상권 다각형 안인 비율 {share:.1%} ({hit}/{tot}) < {minimum:.0%}. "
+                         "좌표계(EPSG:5181 가정)나 경계 파일을 확인하세요. 산출물을 쓰지 않았습니다.")
+    return share
+
+
 def assign_points(x, y, areas: pd.DataFrame) -> np.ndarray:
     """점(5181 x, y) -> 상권 위치 인덱스(areas 행 번호), 밖이면 -1. 여러 상권에 걸치면 면적이 작은 쪽."""
     from shapely import STRtree, points
@@ -287,11 +299,12 @@ def main(argv):
         for kind in ("sales", "store"):
             merge_kind(kind, root, delete="--delete" in argv)
     elif argv[0] == "build":
-        from .build import sha256_file
+        from .build import write_manifest
         out = Path(root) / "data/processed"
         areas = load_areas(root)
         hit, tot, n = validate_areas(areas, root)
         print(f"경계 {len(areas)}개, 영역 CSV 중심점이 자기 다각형 안 {hit}/{tot} ({hit / max(tot, 1):.1%}), CSV {n}행")
+        check_centroid_share(hit, tot)
         cmap, n_keys = build_trdar_map(root)
         cmap.to_parquet(out / "trdar_map.parquet", index=False)
         print(f"trdar_map.parquet {len(cmap):,}행 / road_key {n_keys:,}개 = 상권 안 {len(cmap) / n_keys:.1%}")
@@ -303,10 +316,7 @@ def main(argv):
         st.to_parquet(out / "sales_trdar.parquet", index=False)
         ok = st["monthly_sales_per_store"].notna()
         print(f"sales_trdar.parquet {len(st):,}행, 값 있음 {int(ok.sum()):,} ({ok.mean():.1%})")
-        mf = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-        for f, rows in (("trdar_map.parquet", len(cmap)), ("sales_trdar.parquet", len(st))):
-            mf["files"][f] = {"sha256": sha256_file(out / f), "rows": rows}
-        (out / "manifest.json").write_text(json.dumps(mf, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_manifest(out, require_core=False)
 
 
 if __name__ == "__main__":

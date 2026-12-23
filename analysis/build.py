@@ -57,6 +57,39 @@ def sha256_file(p: Path) -> str:
     return h.hexdigest()
 
 
+CORE_ARTIFACTS = ["spots.parquet", "cohort_table.parquet", "closure_model.joblib", "model_meta.json",
+                  "grade_cuts.json", "baseline.json", "sales_dong.parquet"]
+OPTIONAL_ARTIFACTS = ["trdar_map.parquet", "sales_trdar.parquet"]  # python -m analysis.trdar build 산출물(있을 때만)
+
+
+def write_manifest(out: Path, built_at: str | None = None, require_core: bool = True) -> dict:
+    """out 안의 산출물을 모두 다시 해시해 manifest.json을 쓴다. 기존 manifest의 built_at은 built_at 미지정 시 유지.
+    선택 산출물(상권)은 파일이 있으면 항상 포함. 반환: files 딕셔너리."""
+    out = Path(out)
+    mpath = out / "manifest.json"
+    old = {}
+    if mpath.exists():
+        try:
+            old = json.loads(mpath.read_text(encoding="utf-8"))
+        except ValueError:
+            old = {}
+    files = {}
+    for name in CORE_ARTIFACTS + OPTIONAL_ARTIFACTS:
+        p = out / name
+        if not p.exists() and (name in OPTIONAL_ARTIFACTS or not require_core):
+            continue
+        info = {"sha256": sha256_file(p)}
+        if name.endswith(".parquet"):
+            info["rows"] = int(pq.ParquetFile(p).metadata.num_rows)
+        files[name] = info
+    manifest = {"schema_version": old.get("schema_version", SCHEMA_VERSION),
+                "built_at": built_at or old.get("built_at", ""), "files": files}
+    if built_at is not None or "schema_version" not in old:
+        manifest["schema_version"] = SCHEMA_VERSION
+    mpath.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return files
+
+
 def feature_groups(names) -> dict:
     """원래 특성별 변환 후 열 인덱스 목록."""
     pre = {"industry": "c__industry_", "gu": "c__gu_", "area": "n__log_area", "floor": "n__floor",
@@ -162,19 +195,7 @@ def main(root="."):
     print(f"review_sample.csv {len(rs)}건 (판정 spot, 업소 수 분포 {rs['n_businesses'].value_counts().sort_index().to_dict()})")
 
     # 9. manifest(마지막)
-    files = {}
-    for name in ["spots.parquet", "cohort_table.parquet", "closure_model.joblib", "model_meta.json",
-                 "grade_cuts.json", "baseline.json", "sales_dong.parquet",
-                 "trdar_map.parquet", "sales_trdar.parquet"]:  # 뒤 둘은 python -m analysis.trdar build 산출물(있을 때만)
-        p = out / name
-        if not p.exists() and name in ("trdar_map.parquet", "sales_trdar.parquet"):
-            continue
-        info = {"sha256": sha256_file(p)}
-        if name.endswith(".parquet"):
-            info["rows"] = int(pq.ParquetFile(p).metadata.num_rows)
-        files[name] = info
-    manifest = {"schema_version": SCHEMA_VERSION, "built_at": built_at, "files": files}
-    (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    files = write_manifest(out, built_at=built_at)
     print("manifest.json", {k: v.get("rows") for k, v in files.items()})
 
 
