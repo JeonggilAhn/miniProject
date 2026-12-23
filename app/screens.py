@@ -369,7 +369,9 @@ def render_form() -> dict | None:
             floor_pick = st.pills("층", FLOOR_CHOICES, selection_mode="single", key="floor_pill")
         with c_fh:
             floor_high = st.number_input("4층 이상이면 몇 층", min_value=4, max_value=FLOOR_HIGH_MAX, value=4,
-                                         step=1, key="floor_high")
+                                         step=1, key="floor_high",
+                                         help="4층 이상을 골랐을 때만 적용돼요.")
+            st.caption("4층 이상을 골랐을 때만 적용돼요.")
         floor = None if floor_pick is None else floor_from_choice(floor_pick, floor_high)
         c_area, c_fr = st.columns([1, 1.4])
         if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
@@ -424,7 +426,7 @@ def stale_auto_area(address: str, area: float) -> bool:
 
 
 def floor_from_choice(pick: str | None, high: int | float | None) -> int:
-    """버튼 선택 -> 층 정수. 선택 해제는 1층, '4층 이상'은 숫자 칸(4~20)."""
+    """버튼 선택 -> 층 정수. 선택 해제(None)는 호출 전에 빈 칸 경고로 걸러져 1층 대체값은 안전망일 뿐, '4층 이상'은 숫자 칸(4~20)."""
     if pick == "4층 이상":
         return int(min(max(int(high or 4), 4), FLOOR_HIGH_MAX))
     return FLOOR_VALUE.get(pick, 1)
@@ -510,6 +512,8 @@ def mark_analyzed() -> None:
     """분석을 시작한 시점의 폼 값을 기억한다 (문자열만)."""
     st.session_state["last_addr"] = st.session_state.get("form_addr", "")
     st.session_state["last_cond"] = st.session_state.get("form_cond", "")
+    for k in [k for k in st.session_state if isinstance(k, str) and k.startswith("chk_")]:
+        del st.session_state[k]  # 새 분석이면 앞 결과의 확인 체크를 비운다
 
 
 def _demo() -> bool:

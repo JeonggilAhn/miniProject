@@ -436,6 +436,21 @@ def test_download_and_checkboxes():
     assert "계약 전에 꼭 물어볼 것" in _text(at)
 
 
+def test_checklist_cleared_on_new_analysis():
+    at = _run("노원로 1")
+    at.checkbox[0].check().run()
+    assert at.checkbox[0].value is True
+    at.button(key="edit_btn").click().run()
+    at = _run("노원로 2", at=at)
+    assert not at.exception
+    assert all(c.value is False for c in at.checkbox)
+
+
+def test_floor_high_caption_shown():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert any("4층 이상을 골랐을 때만" in c.value for c in at.caption)
+
+
 def test_note_markdown():
     o = backend_adapter.analyze({"address": "노원로 1", "floor": 1, "area": 30.0, "industry": "카페", "franchise": False})
     md = screens.note_markdown(o.report)
