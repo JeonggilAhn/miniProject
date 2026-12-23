@@ -16,7 +16,9 @@ if os.environ.get("SITE_FAKE_BACKEND") != "1":
     except ImportError:
         pass
 
-st.set_page_config(page_title="이 자리, 괜찮을까?", layout="wide")
+_ASSETS = Path(__file__).resolve().parent / "assets"
+st.set_page_config(page_title="이 자리, 괜찮을까?", page_icon=str(_ASSETS / "logo_icon.png"), layout="wide")
+st.logo(str(_ASSETS / "logo.svg"), icon_image=str(_ASSETS / "logo_icon.svg"), size="large")
 try:
     from app import backend_adapter  # noqa: E402
 except ImportError:
