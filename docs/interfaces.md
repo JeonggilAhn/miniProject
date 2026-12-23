@@ -269,7 +269,7 @@ class SpotHistory:
     floor_areas: tuple[float, ...] | None = None   # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 중복 제거, 최대 5개). 면적 불일치 안내용
     # operator_info 값: "matched" | "unlinked"(영업 중 인허가가 있으나 식약처 변경 기록과 연결 안 됨) | "ambiguous" | "hidden" | "none"(영업 중 없음 또는 건물 단위)
     # 12/22 판정 변경: 같은 층 후보가 있으면 면적이 안 맞아도 building이 아니라 floor로 판정한다(같은 층 기록만 요약).
-    # 교체 날짜·시작 연도·현재 운영자 시작 시점은 어떤 필드에도 넣지 않는다.
+    # 교체 월일은 어떤 필드에도 넣지 않는다. 연도(operator_years, 지금 운영자 시작 연도 포함)는 공개(12/23 사용자 결정, 12/28 보안 검토 대상). 시연 모드는 연도 대신 순서.
     # n_operator_changes가 있으면 render_report 이력 문장 뒤에 고정 문구를 붙인다:
     # "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다."
 
@@ -325,7 +325,8 @@ class Report:
 - 값이 바뀌면 마지막 입력으로 `analyze(raw, tier, demo_mode)`를 다시 부릅니다(전체 결과는 보관하지 않는 규칙 유지).
 - 비회원 화면: 히어로(폐업률·10칸·등급 칩), 숫자 타일 3칸, 질문 1개는 보임. 운영자 타임라인·질문 2번째부터·더 알아보기·매출 패널은 빠지고 잠금 카드 하나("회원이면 볼 수 있어요" + 가려진 항목 이름)를 보여 줍니다. 숫자·등급은 회원과 같습니다.
 - 숫자 타일 2번째 칸이 폐업 목록(`entries`)에 기대는 경우(운영자 기간 정보 없음) 비회원은 "-"와 "회원 보기"로 표시합니다.
-- 시연 모드: 한 줄 요약 바도 "자치구 + 도로명 · 층"까지만(번지·행정동 없음). 리포트·노트는 `render_report(demo_mode=True)` 문장을 씁니다.
+- 시연 모드: 한 줄 요약 바도 "자치구 + 도로명 · 층"까지만(번지·행정동 없음). 리포트·노트는 `render_report(demo_mode=True)` 문장을 씁니다. 타임라인 연도 칸은 순서("1번째", "지금")로 바꿉니다(12/23 보안 검토 반영). CLI `history --demo`도 연도(`operator_years`, `since_year`, 폐업 업소 `open_year`)를 빼고 `n_operators`만 냅니다.
+- 타임라인 아래 고지: "지금 운영자를 평가하는 정보가 아니에요. 공공데이터를 연결한 결과라 실제와 다를 수 있어요."
 - 매출 패널(회원만): 타임라인 다음, 더 알아보기 앞. `report`의 `sales` 섹션 문장을 그대로 쓰고, 큰 숫자는 `result.sales.monthly_sales_per_store`(만 원 단위 반올림). 상태가 `ok`가 아니면 섹션 문장만. 머리에 "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" 표시.
 
 ---
@@ -362,9 +363,12 @@ class Report:
 `mcp` 패키지는 설치하지 않습니다. Claude Code에서는 skill(`skills/site-report/SKILL.md`)이 아래 CLI를 터미널로 실행해 결과를 받습니다. 반환 규칙은 MCP 설계(아래 표)와 같습니다.
 
 ```
+python -m core.cli report  --input-file <JSON 파일|-> [--json]
 python -m core.cli report  --address "<주소>" --floor 1 --area 30 --industry 한식 [--franchise] [--demo] [--tier member|guest] [--json]
-python -m core.cli history --address "<주소>" --floor 1 --area 30 [--json]
+python -m core.cli history --address "<주소>" --floor 1 --area 30 [--demo] [--json]
 ```
+
+- `--input-file`: `{"address","floor","area","industry","franchise","demo","tier"}` JSON. skill은 이 방식만 씁니다. 주소가 셸 명령줄에 들어가지 않아 `$(...)`·백틱 치환이 일어나지 않습니다(12/23 보안 검토 M1). 파일을 못 읽거나 JSON이 아니면 종료 코드 2(`input_file_error`).
 
 | 명령 | 출력 | MCP 설계상 도구 |
 |---|---|---|
