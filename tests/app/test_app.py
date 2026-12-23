@@ -900,3 +900,7 @@ def test_trdar_unavailable_soft_info():
     assert any("동네 평균으로 보여 드려요" in i.value for i in at.info)
     assert not any("동네 평균으로 보여 드려요" in w.value for w in at.warning)
     assert "같은 조건" in _text(at)  # 결과 화면은 그대로
+
+
+def test_timing_labels_match_cohort_edges():
+    assert screens.TIMING_LABELS[0] == "1~6개월" and len(screens.TIMING_LABELS) == 6
