@@ -13,10 +13,10 @@ SEOUL_URL = "https://golmok.seoul.go.kr"
 INDUSTRIES = ("한식", "분식", "경양식", "일식", "중국식", "호프·치킨", "카페")
 GRADE_LABEL = {"low": "낮음", "mid": "보통", "high": "높음"}
 INDUSTRY_ICON = {"한식": "🍚", "분식": "🍢", "경양식": "🍝", "일식": "🍣", "중국식": "🥟", "호프·치킨": "🍗", "카페": "☕"}
-# Aqua Splash 근사 #85CED1 은 면(막대·배경)에만, 선·글자는 흰 배경 대비 4.5:1 이상인 진한 톤.
-AQUA = "#85CED1"
-CHART_COLOR = "#2A8A91"
-PRIMARY = "#1F6F75"
+# 12/23: 하늘색 #8DCDF2 은 면(막대·배경)에만, 선·글자는 흰 배경 대비 4.5:1 이상인 진한 파랑.
+SKY = "#8DCDF2"
+CHART_COLOR = "#3A7FA8"
+PRIMARY = "#1E5F8A"
 LEVEL_LABEL = {"spot": "이 호실 기준", "floor": "같은 층 기준 (호실 확정 아님)",
                "building": "같은 건물 기준 (층·호실 확정 아님)", "none": "기록 없음"}
 AREA_TOL = 0.15
@@ -44,7 +44,7 @@ def survival_chart(df: pd.DataFrame) -> alt.LayerChart:
         tooltip=["개업 후", alt.Tooltip("생존 비율:Q", format=".1%")],
     )
     line = base.mark_line(point=alt.OverlayMarkDef(size=60, color=CHART_COLOR), color=CHART_COLOR, strokeWidth=2)
-    text = base.mark_text(dy=-12, fontSize=12, color="#1B2A2C").encode(text=alt.Text("생존 비율:Q", format=".0%"))
+    text = base.mark_text(dy=-12, fontSize=12, color="#1B2433").encode(text=alt.Text("생존 비율:Q", format=".0%"))
     return (line + text).properties(height=260)
 
 
@@ -55,8 +55,8 @@ def timing_chart(df: pd.DataFrame) -> alt.LayerChart:
         y=alt.Y("폐업 비율:Q", axis=alt.Axis(format="%", tickCount=4), title=None),
         tooltip=["시기", alt.Tooltip("폐업 비율:Q", format=".1%")],
     )
-    bars = base.mark_bar(color=AQUA, stroke=CHART_COLOR, strokeWidth=1, cornerRadiusTopLeft=4, cornerRadiusTopRight=4, size=36)
-    text = base.mark_text(dy=-8, fontSize=12, color="#1B2A2C").encode(text=alt.Text("폐업 비율:Q", format=".1%"))
+    bars = base.mark_bar(color=SKY, stroke=CHART_COLOR, strokeWidth=1, cornerRadiusTopLeft=4, cornerRadiusTopRight=4, size=36)
+    text = base.mark_text(dy=-8, fontSize=12, color="#1B2433").encode(text=alt.Text("폐업 비율:Q", format=".1%"))
     return (bars + text).properties(height=240)
 
 
@@ -237,6 +237,7 @@ def _map_usable() -> bool:
     return bool(backend_adapter.MAP_AVAILABLE and backend_adapter.get_map_js_key())
 
 
+LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo.svg"  # 12/23 SpotCheck Seoul
 TIER_LABELS = {"회원": "member", "비회원": "guest"}
 
 
@@ -245,7 +246,9 @@ def render_header() -> tuple[str, bool]:
     with st.container(key="header"):
         left, right = st.columns([6, 1.2], vertical_alignment="center")
         with left:
-            st.markdown("#### :material/home: 이 자리, 괜찮을까?")
+            with st.container(key="brand"):
+                st.image(str(LOGO_PATH), width=220)
+            st.markdown("#### 이 자리, 괜찮을까?")
             st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 살펴봐요")
         with right:
             with st.popover("설정", icon=":material/tune:", width="stretch", key="settings_pop"):
@@ -651,7 +654,7 @@ def story_body(h) -> list[str]:
 
 
 def fact_tiles(h, demo: bool = False) -> list[tuple[str, str, str, bool]]:
-    """숫자 타일 3칸: (큰 값, 라벨, 보조 줄, 주황 강조 여부). 날짜는 연도까지만, 시연 모드는 연도 없음."""
+    """숫자 타일 3칸: (큰 값, 라벨, 보조 줄, 주의(보라) 강조 여부). 날짜는 연도까지만, 시연 모드는 연도 없음."""
     years = getattr(h, "operator_years", None)
     n_op = getattr(h, "n_operator_changes", None)
     if years:
@@ -782,10 +785,10 @@ def by_area_chart(rows) -> alt.LayerChart:
         tooltip=["면적", "라벨"],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, size=18).encode(
-        color=alt.condition(alt.datum["내 구간"], alt.value(PRIMARY), alt.value("#B8DFE1")),
+        color=alt.condition(alt.datum["내 구간"], alt.value(PRIMARY), alt.value("#BFE2F7")),
         opacity=alt.condition(alt.datum["내 구간"], alt.value(1.0), alt.value(0.95)),
     )
-    text = base.mark_text(align="left", dx=4, fontSize=12, color="#1B2A2C").encode(text="라벨:N")
+    text = base.mark_text(align="left", dx=4, fontSize=12, color="#1B2433").encode(text="라벨:N")
     return (bars + text).properties(height=230)
 
 

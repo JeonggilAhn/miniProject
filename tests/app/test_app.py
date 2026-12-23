@@ -650,7 +650,7 @@ def test_css_key_selectors_and_no_web_fonts():
     from app import style
     css = style.CSS
     assert ".st-key-inputcard_hidden { display: none" in css  # 접힌 입력 카드는 그려 두고 숨김
-    assert "max-width: 880px" in css and "#F4F8F8" in css and "#1F6F75" in css
+    assert "max-width: 880px" in css and "#F6F9FC" in css and "#1E5F8A" in css
     assert "Pretendard" not in css and "fonts.googleapis" not in css and "@import" not in css
     assert "border-radius: 16px" in css
     assert "tlrow_" in css and "::before" in css  # 세로선·점
