@@ -30,8 +30,19 @@ def _has_button(at, key):
     return any(b.key == key for b in at.button)
 
 
+def _popover_labels(node):
+    out = []
+    proto = getattr(node, "proto", None)
+    fields = {f.name for f in proto.DESCRIPTOR.fields} if proto is not None else set()
+    if "popover" in fields and proto.HasField("popover"):
+        out.append(proto.popover.label)
+    for child in getattr(node, "children", {}).values():
+        out += _popover_labels(child)
+    return out
+
+
 def _text(at):
-    parts = [m.value for m in at.markdown] + [c.value for c in at.caption]
+    parts = [m.value for m in at.markdown] + [c.value for c in at.caption] + _popover_labels(at.main)
     parts += [w.value for w in at.warning] + [i.value for i in at.info] + [e.value for e in at.error]
     return "\n".join(parts)
 
@@ -134,7 +145,7 @@ def test_operator_fields_shown_and_hidden():
 def test_divergence_note_and_chip():
     t = _clean(_run("노원로 1"))
     assert "등급은 모델 추정이라 실제 기록과 다를 수 있습니다." not in t  # 히어로 캡션은 없앰, 이유는 더 알아보기에
-    assert "참고 등급: 높음 · 실제 기록과 다른 이유는 더 알아보기" in t
+    assert "참고 등급: 높음 · 실제 기록과 다른 이유 보기" in t  # popover 라벨
     assert "등급과 실제 기록이 다른 이유" in t
     assert "판단은 실제 기록을 먼저 보세요" in t and "가맹점이 아니라는 조건" in t  # 이유 후보는 더 알아보기
 
@@ -394,11 +405,12 @@ def test_hero_friendly_one_in_n(monkeypatch):
 def test_pictogram_cells():
     def states(rate):
         return screens.pictogram_states(rate)
-    assert states(0.245) == ["full"] * 2 + ["empty"] * 8  # 나머지 0.45 < 0.5: 헤드라인 반올림과 같게
-    assert states(0.29) == ["full"] * 2 + ["part"] + ["empty"] * 7  # 10곳 중 3곳 = 아이콘 3칸
-    assert states(0.28) == ["full"] * 2 + ["part"] + ["empty"] * 7
-    assert states(0.22) == ["full"] * 2 + ["empty"] * 8  # 나머지 0.2 < 0.5
-    assert states(0.0) == ["empty"] * 10
+    assert states(0.245) == ["full"] * 2 + ["part50"] + ["empty"] * 7  # 나머지 0.45 -> 50% 칠함
+    assert states(0.29) == ["full"] * 2 + ["part90"] + ["empty"] * 7
+    assert states(0.22) == ["full"] * 2 + ["part20"] + ["empty"] * 7
+    assert states(0.201) == ["full"] * 2 + ["empty"] * 8  # 반올림 0 -> 빈칸
+    assert states(0.298) == ["full"] * 3 + ["empty"] * 7  # 반올림 100 -> 다음 칸 채움
+    assert states(0.0) == ["empty"] * 10 and states(1.0) == ["full"] * 10
 
 
 def test_by_area_shown_and_hidden(monkeypatch):
@@ -492,7 +504,7 @@ def test_floor_open_unlinked_and_building_open():
 
 def test_questions_card_and_checklist():
     t = _clean(_run("노원로 1"))
-    assert "계약 전에 꼭 물어볼 것 3가지" in t
+    assert "계약 전에 꼭 물어볼 것 **3가지**" in t
     assert "중개사나 임대인에게 그대로 물어보세요" in t
 
 
@@ -711,7 +723,7 @@ def test_guest_hides_details_and_shows_lock_card():
     assert "1가지" not in g and "계약 전에 꼭 물어볼 것" in g
     assert "전체 질문은 회원 보기에서 볼 수 있어요" in g
     assert "가게를 넘긴 기록이 4번 있어요" in g and "확실" not in g
-    assert "계약 전에 꼭 물어볼 것 3가지" in member
+    assert "계약 전에 꼭 물어볼 것 **3가지**" in member
     assert "로그인" not in g and "회원 전용" not in g
     # 숫자·등급은 회원과 같다
     for s in ("2,039곳", "28.0%", "참고 등급: 높음", "이 조건이면 10곳 중 3곳이 2년 안에"):

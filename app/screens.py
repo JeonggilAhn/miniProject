@@ -29,7 +29,7 @@ UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
 OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다."
 MAP_NOTICE = "지도를 움직이거나 클릭하면 보는 위치가 카카오로 전송됩니다."
 SEOUL_CENTER = (37.5665, 126.9780)
-DIVERGENCE_CHIP = " · 실제 기록과 다른 이유는 더 알아보기"
+DIVERGENCE_CHIP = " · 실제 기록과 다른 이유 보기"  # 12/23: 칩이 버튼처럼 보여 실제로 누르면 이유가 열리게(popover)
 DIVERGENCE_NOTE = ("등급은 자치구·면적·층·가맹까지 반영한 모델 추정이라 같은 조건 실제 기록과 다를 수 있습니다. "
                    "판단은 실제 기록을 먼저 보세요.")
 
@@ -497,11 +497,13 @@ def hero_headline(c) -> str:
 
 
 def pictogram_states(rate: float) -> list[str]:
-    """10칸 상태. 채운 칸 = floor(rate x 10), 나머지가 0.5칸 이상이면 연한 칸 하나.
-    채운 칸 + 연한 칸 = 헤드라인 '10곳 중 k곳'의 k(반올림)와 같다."""
+    """10칸 상태. 채운 칸 = floor(rate x 10), 다음 칸은 나머지를 10% 단위로 반올림한 진하기의 'partNN'.
+    (12/23: 24.5% -> 2칸 + 세 번째 칸 50% 진하기. 반올림이 0이면 빈칸)"""
     full = min(10, int(math.floor(rate * 10 + 1e-9)))
-    part = full < 10 and (rate * 10 - full) >= 0.5 - 1e-9
-    return ["full" if i < full else ("part" if (i == full and part) else "empty") for i in range(10)]
+    step = int(math.floor((rate * 10 - full) * 10 + 0.5)) * 10 if full < 10 else 0
+    if step >= 100:
+        full, step = min(10, full + 1), 0
+    return ["full" if i < full else (f"part{step}" if (i == full and step) else "empty") for i in range(10)]
 
 
 def render_pictogram(rate: float) -> None:
@@ -570,9 +572,14 @@ def render_hero(result) -> None:
                             f"업종·면적·층이 같은 가게 {c.n:,}곳 기준 (주소와 무관)")
         if r is not None:
             diverged = r.divergence is not None and bool(r.divergence.sentence)
-            with st.container(key="chip_div" if diverged else "chip_ok"):
-                st.markdown(f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}"
-                            + ((" · 실제 기록과 다름" if _guest(result) else chip_tail) if diverged else ""))
+            grade = f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}"
+            if diverged and chip_tail:
+                with st.popover(grade + chip_tail, key="chip_pop"):
+                    st.markdown("**등급과 실제 기록이 다른 이유**")
+                    st.markdown(esc(DIVERGENCE_NOTE + " " + r.divergence.sentence))
+            else:
+                with st.container(key="chip_div" if diverged else "chip_ok"):
+                    st.markdown(grade + (" · 실제 기록과 다름" if diverged else ""))
 
 
 def factor_summary(risk, franchise: bool) -> str | None:
@@ -749,7 +756,8 @@ def render_questions(report, secs, guest: bool = False) -> None:
     if sec is None:
         return
     with st.container(key="check_head"):
-        st.markdown("계약 전에 꼭 물어볼 것" if guest else f"계약 전에 꼭 물어볼 것 {len(sec.lines)}가지")
+        st.markdown("계약 전에 꼭 물어볼 것" if guest
+                    else f"계약 전에 꼭 물어볼 것 **{len(sec.lines)}가지**")
     st.caption("중개사나 임대인에게 그대로 물어보세요."
                + (" 전체 질문은 회원 보기에서 볼 수 있어요." if guest else ""))
     shown = False
