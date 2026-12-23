@@ -19,6 +19,8 @@ description: 서울 음식점·카페 창업 자리 분석 요청 시 사용. �
 
 ## 2. 실행
 
+먼저 작업 폴더가 프로젝트 루트(`app/`, `core/`, `data/processed/`가 있는 폴더)인지 확인하고, 아니면 그 폴더로 이동한다. `python --version`이 3.12 이상인지 확인한다(conda `py311` 환경은 모델 로드가 실패한다). 시연은 `claude --plugin-dir .`로 이 플러그인을 불러온 상태를 전제로 한다(명령 이름 `/site-check:site-report`).
+
 주소를 셸 명령줄에 넣지 않는다. 입력은 파일 편집 도구(Write)로 JSON 파일에 쓰고, 명령에는 고정된 파일 경로만 넣는다.
 
 1. 입력 파일(예: 스크래치 폴더의 `site_input.json`)을 Write로 만든다.

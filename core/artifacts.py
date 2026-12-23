@@ -16,7 +16,7 @@ from .types import ArtifactError
 log = logging.getLogger("core.artifacts")
 
 SCHEMA_VERSION = 1
-DEFAULT_DIR = "data/processed"
+DEFAULT_DIR = Path(__file__).resolve().parents[1] / "data" / "processed"  # 12/23: not cwd-relative
 
 SPOTS_COLS = {"road_key", "jibun_key", "floors", "area", "industry", "open_date", "close_date", "is_open"}
 COHORT_COLS = {"industry", "area_bin", "underground", "n", "rate_2y", "km_12", "km_24", "km_36",

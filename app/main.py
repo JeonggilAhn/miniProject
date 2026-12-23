@@ -16,9 +16,15 @@ if os.environ.get("SITE_FAKE_BACKEND") != "1":
     except ImportError:
         pass
 
-from app import backend_adapter, screens, style  # noqa: E402
-
 st.set_page_config(page_title="이 자리, 괜찮을까?", layout="wide")
+try:
+    from app import backend_adapter  # noqa: E402
+except ImportError:
+    st.error("분석 모듈(core)을 불러오지 못했어요. 프로젝트 폴더에서 base 환경(Python 3.12+)으로 "
+             "`streamlit run app/main.py`를 실행해 주세요.")
+    st.stop()
+from app import screens, style  # noqa: E402
+
 style.inject()
 if backend_adapter.USING_FAKE:
     st.info("개발용 가짜 결과입니다. 숫자는 의미가 없습니다.")
@@ -31,7 +37,11 @@ if st.session_state.get("applied_view") not in (None, (tier, demo)):
     prev = st.session_state.get("outcome")
     if last_raw is not None and prev is not None and prev.status == "ok":
         with st.spinner("보기를 바꾸는 중이에요."):
-            st.session_state["outcome"] = backend_adapter.analyze(last_raw, tier=tier, demo_mode=demo)
+            new = backend_adapter.analyze(last_raw, tier=tier, demo_mode=demo)
+        if new.status == "ok":
+            st.session_state["outcome"] = new
+        else:
+            st.warning("보기를 바꾸지 못해 이전 결과를 그대로 보여 드려요. 잠시 뒤 다시 바꿔 보세요.")
 st.session_state["applied_view"] = (tier, demo)
 
 outcome = st.session_state.get("outcome")

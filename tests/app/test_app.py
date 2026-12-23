@@ -14,7 +14,11 @@ def _run(address, floor=1, area=30.0, industry="호프·치킨", franchise="아�
         at = AppTest.from_file("app/main.py", default_timeout=30).run()
     assert not at.exception
     at.text_input(key="addr_input").set_value(address)
-    at.number_input(key="floor_input").set_value(floor)
+    if floor >= 4:
+        at.pills(key="floor_pill").set_value("4층 이상")
+        at.number_input(key="floor_high").set_value(floor)
+    else:
+        at.pills(key="floor_pill").set_value(screens.floor_label(floor) if floor > -2 else "지하 2층 이하")
     at.number_input(key="area_input").set_value(area)
     at.pills(key="industry_pill").set_value(industry)
     at.segmented_control(key="franchise_btn").set_value(franchise)
@@ -52,7 +56,7 @@ def test_normal():
     assert len(at.get("vega_lite_chart")) == 3  # 면적별, 생존 곡선, 폐업 시기 (픽토그램은 아이콘)
     assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
     assert "2017~2017" in t and "6개월 영업하고 문을 닫았어요" in t
-    assert "평균 8.4개월 영업" in t and "3번 바뀜, 평균 8.4개월" in t
+    assert "평균 8.4개월 영업" in t and "폐업 3곳, 평균 8.4개월" in t
     assert "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
     assert "동네 매출 참고(보조)" in t and "약 3,860만 원" in t  # 회원 기본: 매출 참고 패널
 
@@ -82,8 +86,7 @@ def test_not_found_and_bad_input():
     assert "서울 밖" in _text(at)
     at = _run("")
     assert "주소를 입력" in _text(at)
-    at = _run("노원로 1", floor=0)
-    assert "층은" in _text(at)
+    # 층은 버튼이라 0·범위 밖 값을 넣을 수 없다 (core 검증은 tests/core/test_validate.py)
 
 
 def test_artifact_error():
@@ -130,7 +133,7 @@ def test_operator_fields_shown_and_hidden():
 
 def test_divergence_note_and_chip():
     t = _clean(_run("노원로 1"))
-    assert screens.DIVERGENCE_SHORT not in t  # 히어로 캡션은 없앰, 이유는 더 알아보기에
+    assert "등급은 모델 추정이라 실측치와 다를 수 있습니다." not in t  # 히어로 캡션은 없앰, 이유는 더 알아보기에
     assert "참고 등급: 높음 · 실측과 다른 이유는 더 알아보기" in t
     assert "등급과 실측치가 다른 이유" in t
     assert "판단은 실측치를 먼저 보세요" in t and "가맹점이 아니라는 조건" in t  # 이유 후보는 더 알아보기
@@ -144,7 +147,7 @@ def test_chip_without_divergence(monkeypatch):
         r, risk=replace(r.risk, divergence=None)))(orig(q, l)))
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     t = _clean(_run("노원로 1"))
-    assert "참고 등급: 높음" in t and "실측과 다른 이유" not in t and screens.DIVERGENCE_SHORT not in t
+    assert "참고 등급: 높음" in t and "실측과 다른 이유" not in t and "등급은 모델 추정이라 실측치와 다를 수 있습니다." not in t
 
 
 def _map_script():
@@ -373,7 +376,7 @@ def test_hero_headline_and_numbers():
     assert "비슷한 가게들의 2년 기록" in t
     assert "이 조건이면 10곳 중 3곳이 2년 안에 문을 닫았어요" in t
     assert "같은 조건 2년 내 폐업률" in t and "28.0%" in t
-    assert "서울 호프·치킨 전체 평균(23.5%)보다 4.5%p 높아요" in t
+    assert "서울 음식점·카페 전체 평균(23.5%)보다 4.5%p 높아요" in t
     assert "카페" in _clean(_run("노원로 1", industry="카페"))
 
 
@@ -391,9 +394,10 @@ def test_hero_friendly_one_in_n(monkeypatch):
 def test_pictogram_cells():
     def states(rate):
         return screens.pictogram_states(rate)
-    assert states(0.245) == ["full"] * 2 + ["part"] + ["empty"] * 7
+    assert states(0.245) == ["full"] * 2 + ["empty"] * 8  # 나머지 0.45 < 0.5: 헤드라인 반올림과 같게
+    assert states(0.29) == ["full"] * 2 + ["part"] + ["empty"] * 7  # 10곳 중 3곳 = 아이콘 3칸
     assert states(0.28) == ["full"] * 2 + ["part"] + ["empty"] * 7
-    assert states(0.22) == ["full"] * 2 + ["empty"] * 8  # 나머지 0.2 < 0.25
+    assert states(0.22) == ["full"] * 2 + ["empty"] * 8  # 나머지 0.2 < 0.5
     assert states(0.0) == ["empty"] * 10
 
 
@@ -437,7 +441,7 @@ def test_factor_line():
 def test_story_title_variants():
     base = dict(level="spot", n_closed=0, has_open_business=False, operator_years=None, n_operator_changes=None)
     six = (1997, 2003, 2004, 2006, 2011, 2019)
-    assert screens.story_title(N(**{**base, "operator_years": six})) == "이 자리는 1997년부터 운영자 6명이 거쳐 갔어요"
+    assert screens.story_title(N(**{**base, "operator_years": six})) == "이 자리는 지금 인허가로 운영자 6명이 거쳐 갔어요"
     assert screens.story_title(N(**{**base, "n_operator_changes": 5})) == "이 자리는 지금 인허가로 운영자가 5번 바뀌었어요"
     assert screens.story_title(N(**{**base, "level": "floor", "n_closed": 2})) == "같은 층은 가게 2곳이 문을 닫았어요"
     assert screens.story_title(N(**{**base, "level": "building", "has_open_business": True})) \
@@ -448,7 +452,7 @@ def test_story_title_variants():
 
 def test_story_title_in_screen():
     t = _clean(_run("노원로 교체"))
-    assert "이 자리는 2005년부터 운영자 5명이 거쳐 갔어요" in t  # 교체 4번 = 운영자 5명
+    assert "지금 인허가로 운영자 5명이 거쳐 갔어요" in t  # 교체 4번 = 운영자 5명
     t = _clean(_run("노원로 1"))
     assert "이 자리는 가게 3곳이 문을 닫았어요" in t
     t = _clean(_run("노원로 같은층"))
@@ -478,7 +482,7 @@ def test_open_variants_in_screen():
 
 def test_floor_open_unlinked_and_building_open():
     t = _clean(_run("노원로 같은층 영업중 교체"))
-    assert "같은 층은 2005년부터 운영자 5명이 거쳐 갔어요" in t and "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
+    assert "같은 층은 가게 3곳이 문을 닫았고, 지금 인허가로 운영자 5명이 거쳐 갔어요" in t and "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
     t = _clean(_run("노원로 영업중 미연결"))
     assert "운영자 교체 정보 없음(식약처 변경 기록 없음)" in t and "지금은 중국식집이 영업하고 있어요" in t
     t = _clean(_run("노원로 건물 영업중"))
@@ -663,7 +667,7 @@ def test_fact_tiles():
           operator_tenures=("ge3y", "lt1y", "1to3y", "ge3y", "ge3y"), operator_short_share=0.27,
           entries=(), n_closed=0, mean_months=None)
     t = screens.fact_tiles(h)
-    assert t[0][:3] == ("6명", "거쳐 간 운영자", "1997년부터")
+    assert t[0][:3] == ("6명", "지금 인허가 운영자", "1997년부터")
     assert t[1] == ("1명", "1년 안에 넘긴 운영자", "지난 5명 중 · 서울 평균 27%", True)
     assert t[2][:2] == ("0곳", "문 닫은 가게")
     h2 = N(level="floor", operator_years=None, n_operator_changes=None, operator_tenures=None,
@@ -807,3 +811,26 @@ def test_year_text_demo_uses_order():
     rows = [{"kind": "operator", "start": "1997", "end": "2003"}, {"kind": "now", "start": "2019", "end": "지금"}]
     assert [screens.year_text(r, True, i + 1) for i, r in enumerate(rows)] == ["1번째", "지금"]
     assert screens.year_text(rows[1]) == "2019~지금"
+
+
+def test_demo_hides_years_in_title_and_tiles():
+    h = N(entries=(), n_closed=0, operator_years=(1997, 2003, 2019), operator_tenures=("ge3y", "lt1y"),
+          operator_sure=(True, True), n_operator_changes=2, open_industry="일식", has_open_business=True,
+          level="spot", mean_months=None, operator_short_share=0.27)
+    assert "년" not in screens.fact_tiles(h, demo=True)[0][2]
+    assert "1997" not in screens.story_title(h, demo=True)
+
+
+def test_floor_from_choice_and_label():
+    f = screens.floor_from_choice
+    assert f("1층", 4) == 1 and f("지하 1층", 4) == -1 and f("지하 2층 이하", 4) == -2
+    assert f("4층 이상", 7) == 7 and f("4층 이상", 99) == 20 and f(None, 4) == 1
+    assert screens.floor_label(-1) == "지하 1층" and screens.floor_label(3) == "3층"
+
+
+def test_floor_mismatch_only_for_building():
+    q = N(floor=5)
+    b = N(level="building", building_floors=(-1, 1, 2))
+    assert screens.floor_mismatch(N(history=b, query=q)) == (-1, 1, 2)
+    assert screens.floor_mismatch(N(history=b, query=N(floor=1))) == ()
+    assert screens.floor_mismatch(N(history=N(level="spot", building_floors=None), query=q)) == ()

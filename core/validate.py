@@ -33,7 +33,7 @@ def validate_input(raw: dict) -> SiteQuery:
         raise InputError("address_too_long", "address")
 
     floor = _number(raw.get("floor"), "floor", "floor_out_of_range")
-    if floor != int(floor) or int(floor) == 0 or not -3 <= floor <= 50:
+    if floor != int(floor) or int(floor) == 0 or not -3 <= floor <= 20:
         raise InputError("floor_out_of_range", "floor")
 
     area = _number(raw.get("area"), "area", "area_out_of_range")

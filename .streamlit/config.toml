@@ -1,5 +1,6 @@
 [server]
 address = "127.0.0.1"
+port = 8501  # 카카오 JS 키는 localhost:8501 에 등록됨
 headless = true
 
 [browser]

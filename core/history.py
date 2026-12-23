@@ -133,6 +133,9 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
     floor_areas = None
     if level == "floor":
         floor_areas = tuple(sorted({round(r["area"], 1) for r in group if r["area"] is not None})[:5])
+    building_floors = None
+    if level == "building":
+        building_floors = tuple(sorted({int(f) for r in group for f in r["floors"]})[:8]) or None
     pool = [_months(r) for r in closed if MEAN_FROM <= r["open"].year <= MEAN_TO]
     entries = tuple(
         HistoryEntry(_label(i), r["industry"], f"{r['open']:%Y-%m}", f"{r['close']:%Y-%m}",
@@ -144,7 +147,7 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
         baseline_months=baseline,
         since_year=min(r["open"].year for r in closed) if closed else None,
         has_open_business=has_open, entries=entries, open_industry=open_industry,
-        floor_areas=floor_areas, **_operator_fields(level, group))
+        floor_areas=floor_areas, building_floors=building_floors, **_operator_fields(level, group))
 
 
 def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: float,

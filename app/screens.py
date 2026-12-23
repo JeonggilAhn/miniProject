@@ -21,11 +21,14 @@ LEVEL_LABEL = {"spot": "이 호실 기준", "floor": "같은 층 기준 (호실 
                "building": "같은 건물 기준 (층·호실 확정 아님)", "none": "기록 없음"}
 AREA_TOL = 0.15
 AREA_DEFAULT = 30.0
+# 12/23: 층은 버튼으로. 데이터상 1층 69%, 지하 1층 13.5%, 2층 11.3%, 3층 2.0%, 4층 이상 2.6%.
+FLOOR_CHOICES = ("지하 2층 이하", "지하 1층", "1층", "2층", "3층", "4층 이상")
+FLOOR_VALUE = {"지하 2층 이하": -2, "지하 1층": -1, "1층": 1, "2층": 2, "3층": 3}
+FLOOR_HIGH_MAX = 20
 UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
 OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다."
 MAP_NOTICE = "지도를 움직이거나 클릭하면 보는 위치가 카카오로 전송됩니다."
 SEOUL_CENTER = (37.5665, 126.9780)
-DIVERGENCE_SHORT = "등급은 모델 추정이라 실측치와 다를 수 있습니다. 실측치를 먼저 보세요."
 DIVERGENCE_CHIP = " · 실측과 다른 이유는 더 알아보기"
 DIVERGENCE_NOTE = ("등급은 자치구·면적·층·가맹까지 반영한 모델 추정이라 같은 조건 실측치와 다를 수 있습니다. "
                    "판단은 실측치를 먼저 보세요.")
@@ -68,7 +71,7 @@ def esc(text) -> str:
 INPUT_ERR = {
     "address_empty": "주소를 입력해 주세요.",
     "address_too_long": "주소는 100자 이하로 입력해 주세요.",
-    "floor_out_of_range": "층은 -3~50 사이로 입력해 주세요 (지하 1층은 -1, 0은 쓰지 않습니다).",
+    "floor_out_of_range": "층은 지하 3층부터 20층까지 고를 수 있어요.",
     "area_out_of_range": "면적은 5~1,000㎡ 사이로 입력해 주세요.",
     "unknown_industry": "지원하는 업종 7개 중에서 골라 주세요.",
     "bad_franchise": "가맹 여부를 예/아니오로 골라 주세요.",
@@ -86,6 +89,8 @@ GEO_ERR = {
 }
 PARTIAL_ERR = {
     "model_load_failed": "위험 등급을 불러오지 못했습니다.",
+    "risk_failed": "위험 등급을 불러오지 못했습니다.",
+    "cohort_missing": "같은 조건 실측치가 없습니다.",
     "sales_unmapped": "매출 참고를 불러오지 못했습니다.",
     "sales_error": "매출 참고를 불러오지 못했습니다.",
     "sales_load_failed": "매출 참고를 불러오지 못했습니다.",
@@ -276,10 +281,14 @@ def render_form() -> dict | None:
     with st.form("site_form", border=False):
         address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 노원로 123",
                                 key="addr_input")
-        c_floor, c_area, c_fr = st.columns([1, 1, 1.4])
-        with c_floor:
-            floor = st.number_input("층 (지하 1층은 -1)", min_value=-3, max_value=50, value=1, step=1,
-                                    key="floor_input")
+        c_fp, c_fh = st.columns([4, 1.2], vertical_alignment="bottom")
+        with c_fp:
+            floor_pick = st.pills("층", FLOOR_CHOICES, selection_mode="single", default="1층", key="floor_pill")
+        with c_fh:
+            floor_high = st.number_input("4층 이상이면 몇 층", min_value=4, max_value=FLOOR_HIGH_MAX, value=4,
+                                         step=1, key="floor_high")
+        floor = floor_from_choice(floor_pick, floor_high)
+        c_area, c_fr = st.columns([1, 1.4])
         if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
             st.session_state["area_input"] = st.session_state.pop("area_pending")
         st.session_state.setdefault("area_input", AREA_DEFAULT)
@@ -324,6 +333,55 @@ def stale_auto_area(address: str, area: float) -> bool:
     """'○㎡로 다시 분석'으로 채운 면적이 그대로인 채 주소만 바뀌었으면 True."""
     auto = st.session_state.get("area_auto")
     return bool(auto) and str(address).strip() != auto[0] and abs(float(area) - auto[1]) < 1e-9
+
+
+def floor_from_choice(pick: str | None, high: int | float | None) -> int:
+    """버튼 선택 -> 층 정수. 선택 해제는 1층, '4층 이상'은 숫자 칸(4~20)."""
+    if pick == "4층 이상":
+        return int(min(max(int(high or 4), 4), FLOOR_HIGH_MAX))
+    return FLOOR_VALUE.get(pick, 1)
+
+
+def floor_label(f: int) -> str:
+    return f"지하 {abs(int(f))}층" if int(f) < 0 else f"{int(f)}층"
+
+
+def set_floor_and_reanalyze(floor: int) -> None:
+    """층 버튼을 바꾸고 다음 실행에서 분석을 다시 한다 (버튼 콜백)."""
+    f = int(floor)
+    if f <= -2:
+        st.session_state["floor_pill"] = "지하 2층 이하"
+    elif f >= 4:
+        st.session_state["floor_pill"] = "4층 이상"
+        st.session_state["floor_high"] = min(f, FLOOR_HIGH_MAX)
+    else:
+        st.session_state["floor_pill"] = floor_label(f)
+    st.session_state["reanalyze"] = True
+
+
+def floor_mismatch(result) -> tuple[int, ...]:
+    """building 판정이고 이 건물에 기록된 층이 있는데 입력 층이 없으면 그 층들(최대 5개), 아니면 빈 튜플."""
+    h = result.history
+    if h is None or getattr(h, "level", None) != "building":
+        return ()
+    floors = getattr(h, "building_floors", None) or ()
+    if not floors or int(result.query.floor) in floors:
+        return ()
+    return tuple(int(f) for f in floors if -3 <= int(f) <= FLOOR_HIGH_MAX)[:5]
+
+
+def render_floor_notice(result) -> None:
+    floors = floor_mismatch(result)
+    if not floors:
+        return
+    shown = " · ".join(floor_label(f) for f in floors)
+    st.info(f"이 건물에 기록된 층: {shown}. 입력한 층의 기록이 없어 건물 단위로 보여 드려요. "
+            "층이 다르면 골라 다시 분석해 보세요.")
+    cols = st.columns(len(floors))
+    for i, (col, f) in enumerate(zip(cols, floors)):
+        with col:
+            st.button(f"{floor_label(f)}로 다시 분석", key=f"refloor_{i}", on_click=set_floor_and_reanalyze,
+                      args=(f,))
 
 
 def set_area_and_reanalyze(area: float) -> None:
@@ -436,9 +494,10 @@ def hero_headline(c) -> str:
 
 
 def pictogram_states(rate: float) -> list[str]:
-    """10칸 상태. 채운 칸 = floor(rate x 10), 나머지가 0.25칸 이상이면 연한 칸 하나."""
+    """10칸 상태. 채운 칸 = floor(rate x 10), 나머지가 0.5칸 이상이면 연한 칸 하나.
+    채운 칸 + 연한 칸 = 헤드라인 '10곳 중 k곳'의 k(반올림)와 같다."""
     full = min(10, int(math.floor(rate * 10 + 1e-9)))
-    part = full < 10 and (rate * 10 - full) >= 0.25
+    part = full < 10 and (rate * 10 - full) >= 0.5 - 1e-9
     return ["full" if i < full else ("part" if (i == full and part) else "empty") for i in range(10)]
 
 
@@ -503,7 +562,7 @@ def render_hero(result) -> None:
                     st.markdown("같은 조건 2년 내 폐업률")
             render_pictogram(c.rate_2y)
             with st.container(key="hero_basis"):
-                st.markdown(f"서울 {esc(c.industry)} 전체 평균({c.overall_rate_2y * 100:.1f}%)보다 "
+                st.markdown(f"서울 음식점·카페 전체 평균({c.overall_rate_2y * 100:.1f}%)보다 "
                             f"{abs(diff):.1f}%p {'높아요' if diff >= 0 else '낮아요'} · "
                             f"업종·면적·층이 같은 가게 {c.n:,}곳 기준 (주소와 무관)")
         if r is not None:
@@ -538,7 +597,8 @@ TOPIC = {"spot": "이 자리는", "floor": "같은 층은", "building": "같은 
 CLOSED_PREFIX = {"spot": "", "floor": "같은 층에서 ", "building": "같은 건물에서 "}
 
 
-def story_title(h) -> str:
+def story_title(h, demo: bool = False) -> str:
+    """폐업(판정 단위)과 지금 인허가 운영자(호실 인허가)는 범위가 달라 합산하지 않는다 (12/23 CTO 검토)."""
     if h is None:
         return "호실 이력을 불러오지 못했어요"
     if h.level == "none":
@@ -547,7 +607,10 @@ def story_title(h) -> str:
     years = getattr(h, "operator_years", None)
     n_op = getattr(h, "n_operator_changes", None)
     if years:
-        return f"{topic} {years[0]}년부터 운영자 {len(years)}명이 거쳐 갔어요"
+        ops = f"지금 인허가로 운영자 {len(years)}명이 거쳐 갔어요"
+        if h.n_closed:
+            return f"{topic} 가게 {h.n_closed}곳이 문을 닫았고, {ops}"
+        return f"{topic} {ops}"
     if n_op:
         return f"{topic} 지금 인허가로 운영자가 {n_op}번 바뀌었어요"
     if h.n_closed:
@@ -587,12 +650,12 @@ def story_body(h) -> list[str]:
     return lines
 
 
-def fact_tiles(h) -> list[tuple[str, str, str, bool]]:
-    """숫자 타일 3칸: (큰 값, 라벨, 보조 줄, 주황 강조 여부). 날짜는 연도까지만."""
+def fact_tiles(h, demo: bool = False) -> list[tuple[str, str, str, bool]]:
+    """숫자 타일 3칸: (큰 값, 라벨, 보조 줄, 주황 강조 여부). 날짜는 연도까지만, 시연 모드는 연도 없음."""
     years = getattr(h, "operator_years", None)
     n_op = getattr(h, "n_operator_changes", None)
     if years:
-        t1 = (f"{len(years)}명", "거쳐 간 운영자", f"{years[0]}년부터", False)
+        t1 = (f"{len(years)}명", "지금 인허가 운영자", "지금 인허가 기준" if demo else f"{years[0]}년부터", False)
     elif n_op is not None:
         t1 = (f"{int(n_op)}번", "운영자 교체", "지금 인허가 기준", False)
     else:
@@ -623,14 +686,14 @@ def render_facts(result) -> None:
         with st.container(key="st_label_a"):
             st.markdown("이 자리 이야기")
         with st.container(key="st_title_a"):
-            st.markdown(esc(story_title(h)))
+            st.markdown(esc(story_title(h, _demo())))
         if h is None:
             st.info("호실 이력을 불러오지 못했어요.")
             return
         if h.level == "none":
             return
         cols = st.columns(3)
-        for i, (col, (val, label, sub, warn)) in enumerate(zip(cols, fact_tiles(h)), 1):
+        for i, (col, (val, label, sub, warn)) in enumerate(zip(cols, fact_tiles(h, _demo())), 1):
             with col:
                 with st.container(key=f"tile_{i}" + ("_warn" if warn else "")):
                     with st.container(key=f"tileval_{i}"):
@@ -970,14 +1033,18 @@ def render_result(outcome) -> None:
     if result.errors:
         notes = []
         for code in result.errors:
+            if _guest(result) and code.startswith("sales_"):
+                continue  # 비회원은 매출 패널 자체가 가려져 있다
             m = PARTIAL_ERR.get(code, "일부 정보를 불러오지 못했습니다.")
             if m not in notes:
                 notes.append(m)
-        st.warning(" ".join(notes))
+        if notes:
+            st.warning(" ".join(notes))
 
     render_hero(result)
     render_facts(result)
     render_area_notice(result)
+    render_floor_notice(result)
     render_questions(report, secs, _guest(result))
     if _guest(result):
         render_lock()

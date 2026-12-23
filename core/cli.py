@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import replace
 
 from . import (ArtifactError, GeocodeError, InputError, apply_tier, geocode, load_runtime_keys,
                render_report, run, validate_input)
@@ -92,7 +91,7 @@ def _execute(args) -> SiteResult:
         if getattr(args, name, None) in (None, ""):
             raise InputError("missing", name)
     raw = {"address": args.address, "floor": args.floor, "area": args.area,
-           "industry": args.industry, "franchise": bool(args.franchise), "tier": "member"}
+           "industry": args.industry, "franchise": args.franchise, "tier": "member"}
     query = validate_input(raw)
     loc = geocode(query.address)
     return run(query, loc)
@@ -108,7 +107,12 @@ def main(argv: list[str] | None = None) -> int:
     as_json = bool(args.json)
     try:
         load_runtime_keys()
-        _merge_input_file(args)
+        try:
+            _merge_input_file(args)
+        except InputError:
+            raise
+        except (OSError, ValueError):
+            return _fail("input_file_error", "input", 2, as_json, "input_file")
         result = _execute(args)
         if args.cmd == "history":
             if result.history is None:
@@ -147,8 +151,6 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(exc.code, "geocode", 3, as_json)
     except ArtifactError:
         return _fail("artifact_error", "artifact", 4, as_json)
-    except (OSError, ValueError):
-        return _fail("input_file_error", "input", 2, as_json, "input_file")
     except Exception as exc:
         return _fail(type(exc).__name__, "internal", 4, as_json)
 

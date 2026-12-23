@@ -76,7 +76,7 @@ def test_report_member_vs_guest_and_demo(art_env):
     assert [s.key for s in m.sections] == ["cohort", "risk", "history", "questions", "sales", "links", "notice"]
     assert "sales" not in [s.key for s in g.sections]
     hist = next(s for s in m.sections if s.key == "history")
-    assert "3번 바뀜" in hist.lines[0]
+    assert "폐업 3곳" in hist.lines[0]
     assert any("운영자가 4번(확실 3번) 바뀌었습니다" in l for l in hist.lines[1:])
     assert any("구분하지 못합니다" in l for l in hist.lines[1:])
     assert "https://golmok.seoul.go.kr" in text_of(m) and "상계1동" in text_of(m)

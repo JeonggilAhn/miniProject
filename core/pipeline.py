@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import replace
 
 from . import cohort as cohort_mod
@@ -99,14 +100,15 @@ def _display_address(q: SiteQuery, loc: Location, demo: bool) -> str:
     return f"{base}, {floor}"
 
 
-def _history_line(h: SpotHistory, industry: str) -> str:
+def _history_line(h: SpotHistory, industry: str, demo: bool = False) -> str:
     base = f"서울에서 닫은 {industry} 평균 {h.baseline_months:.1f}개월"
     # Mean and Seoul baseline only when there is a closed business (2015+) to compare.
     mean = f", 평균 {h.mean_months:.1f}개월 ({base})" if h.mean_months is not None else ""
     if h.level == "spot":
         if h.n_closed == 0:
             return "이 호실에 폐업 기록은 없습니다."
-        return f"이 호실에서 {h.since_year}년 이후 {h.n_closed}번 바뀜{mean}."
+        since = "" if demo or not h.since_year else f"{h.since_year}년 이후 "
+        return f"이 호실에서 {since}폐업 {h.n_closed}곳{mean}."
     if h.level == "floor":
         return f"같은 층 이력: 폐업 기록 {h.n_closed}곳{mean}. 호실을 확정하지 못했습니다."
     if h.level == "building":
@@ -186,7 +188,7 @@ def short_tenure_sentence(h: SpotHistory) -> str:
 def _sales_lines(s, q: SiteQuery, loc: Location, demo: bool) -> tuple[str, ...]:
     name = f"{loc.gu}의 이 행정동" if demo else (s.dong_name or "이 행정동")
     if s.status == "ok":
-        man = f"{round(s.monthly_sales_per_store / 1e4):,}"
+        man = f"{int(math.floor(s.monthly_sales_per_store / 1e4 + 0.5)):,}"  # same half-up as app sales_big
         return (f"{name} {q.industry} 점포당 월평균 추정 매출은 약 {man}만 원입니다 ({s.period}).",
                 "동네·업종 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
                 "빠져 있어 새로 연 가게가 기대할 매출보다 높을 수 있습니다. 임대료·인건비·재료비를 "
@@ -224,7 +226,7 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
 
     if result.history is not None:
         h = result.history
-        hl = [_history_line(h, q.industry)]
+        hl = [_history_line(h, q.industry, demo_mode)]
         if h.has_open_business:
             hl[0] += {"floor": " 같은 층에 영업 중인 업소가 있습니다.",
                       "building": " 같은 건물에 영업 중인 업소가 있습니다."}.get(

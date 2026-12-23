@@ -124,6 +124,7 @@ class SpotHistory:
     operator_years: tuple[int, ...] | None = None  # 12/22: 인허가 연도 + 교체 연도(연도만). 운영자 k = years[k-1]~years[k], 마지막은 지금 운영자 시작 연도
     operator_sure: tuple[bool, ...] | None = None  # 12/22: 교체마다 확실 여부, 순서대로
     operator_short_share: float | None = None  # 12/22: 서울 같은 업종 지난 운영자 중 1년 안에 넘긴 비율
+    building_floors: tuple[int, ...] | None = None  # 12/23: building 판정일 때 이 건물에 기록된 층(작은 순, 최대 8개). 층 다시 고르기 안내용
     floor_areas: tuple[float, ...] | None = None  # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 최대 5개)
 
 

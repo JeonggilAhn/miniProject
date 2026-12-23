@@ -11,6 +11,9 @@ from .types import Divergence, Factor, Risk, SiteQuery
 DIVERGENCE_MIN = 0.1
 CANDIDATES = ("area", "floor", "franchise", "gu")
 FEATURES = ("industry", "gu", "area", "floor", "franchise")
+# 12/23: floor is a linear feature; clip to the training range (99%+ of rows) so 20th-floor inputs do not
+# extrapolate. spike_floor.py: clip -2~5 leaves AUC unchanged (0.6557 vs 0.6561, diff CI incl. 0).
+FLOOR_CLIP = (-2, 5)
 FALLBACK = "여러 조건이 조금씩 반영된 결과입니다"
 
 
@@ -37,17 +40,21 @@ def _idx(idx) -> list[int]:
     return [int(i) for i in idx]
 
 
-def _reason_phrase(feature: str, q: SiteQuery, gu: str | None, up: bool = True) -> str:
+def _reason_phrase(feature: str, q: SiteQuery, gu: str | None, up: bool = True,
+                   area_smaller: bool | None = None) -> str:
     if feature == "area":
         # Divergence compares against the cell average, so say so (the factor list compares against all of Seoul).
-        return "같은 면적 구간 평균보다 " + ("작은 면적" if up else "큰 면적")
+        # 12/23: direction from z_area - xbar_area when known; old fallback assumed beta_area < 0.
+        smaller = up if area_smaller is None else area_smaller
+        return "같은 면적 구간 평균보다 " + ("작은 면적" if smaller else "큰 면적")
     if feature == "franchise":
         return "가맹점이라는 조건" if q.franchise else "가맹점이 아니라는 조건"
     return {"area": "면적 조건", "floor": "층 조건", "gu": "자치구 조건"}[feature]
 
 
 def judge_divergence(user_grade: str, cell_grade: str | None, d: dict[str, float] | None,
-                     q: SiteQuery, cell_rate: float, gu: str | None = None) -> Divergence | None:
+                     q: SiteQuery, cell_rate: float, gu: str | None = None,
+                     area_smaller: bool | None = None) -> Divergence | None:
     if cell_grade is None or d is None or cell_grade == user_grade:
         return None
     order = {"low": 0, "mid": 1, "high": 2}
@@ -59,7 +66,7 @@ def judge_divergence(user_grade: str, cell_grade: str | None, d: dict[str, float
         return Divergence(cell_grade, user_grade, None, head + FALLBACK + ".")
     word = "높은" if up else "낮은"
     return Divergence(cell_grade, user_grade, best,
-                      head + f"등급이 더 {word} 것은 {_reason_phrase(best, q, gu, up)}이 반영됐기 때문입니다.")
+                      head + f"등급이 더 {word} 것은 {_reason_phrase(best, q, gu, up, area_smaller)}이 반영됐기 때문입니다.")
 
 
 def assess(z, meta: dict, cuts: dict, p: float, cell_grade: str | None, xbar,
@@ -70,14 +77,18 @@ def assess(z, meta: dict, cuts: dict, p: float, cell_grade: str | None, xbar,
     factors = tuple(Factor(f, v) for f, v in top)
     div = None
     if cell_grade is not None and xbar is not None:
-        div = judge_divergence(user_grade, cell_grade, divergence_terms(z, xbar, meta), q, cell_rate)
+        area_idx = _idx(meta["feature_groups"].get("area", []))
+        area_smaller = (sum(z[k] - xbar[k] for k in area_idx) < 0) if area_idx else None
+        div = judge_divergence(user_grade, cell_grade, divergence_terms(z, xbar, meta), q, cell_rate,
+                               area_smaller=area_smaller)
     return Risk(user_grade, factors, div)
 
 
 def featurize(model, q: SiteQuery, gu: str):
     """Return (z vector, probability) from the persisted sklearn pipeline."""
     row = pd.DataFrame([{"industry": q.industry, "gu": gu, "log_area": math.log1p(q.area),
-                         "floor": q.floor, "franchise": int(q.franchise)}])
+                         "floor": min(max(q.floor, FLOOR_CLIP[0]), FLOOR_CLIP[1]),
+                         "franchise": int(q.franchise)}])
     z = np.asarray(model.pipeline.steps[0][1].transform(row))[0]
     p = float(model.pipeline.predict_proba(row)[0, 1])
     return z, p

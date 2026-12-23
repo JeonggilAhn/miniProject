@@ -24,7 +24,7 @@ def test_address():
     assert validate_input({**OK, "address": "a\x00b\n c"}).address == "ab  c"
 
 
-@pytest.mark.parametrize("v,ok", [(-3, True), (-4, False), (0, False), (50, True), (51, False), (1.5, False), (True, False)])
+@pytest.mark.parametrize("v,ok", [(-3, True), (-4, False), (0, False), (20, True), (21, False), (1.5, False), (True, False)])
 def test_floor(v, ok):
     if ok:
         assert validate_input({**OK, "floor": v}).floor == v

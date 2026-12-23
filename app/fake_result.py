@@ -126,6 +126,7 @@ class SpotHistory:
     operator_scope: Optional[str] = None
     operator_tenures: Optional[tuple] = None
     operator_short_share: Optional[float] = None
+    building_floors: Optional[tuple] = None
     floor_areas: Optional[tuple] = None
     operator_years: Optional[tuple] = None
     operator_sure: Optional[tuple] = None
@@ -178,7 +179,7 @@ def validate_input(raw: dict) -> SiteQuery:
     if len(address) > 100:
         raise InputError("address_too_long", "address")
     floor = raw.get("floor")
-    if not isinstance(floor, int) or floor == 0 or not -3 <= floor <= 50:
+    if not isinstance(floor, int) or floor == 0 or not -3 <= floor <= 20:
         raise InputError("floor_out_of_range", "floor")
     area = raw.get("area")
     if not isinstance(area, (int, float)) or not 5 <= area <= 1000:
@@ -336,7 +337,7 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         if h.level == "none":
             lines = ("기록된 음식점·카페 이력이 없습니다.",)
         else:
-            lines = (f"{h.since_year}년 이후 {h.n_closed}번 바뀜, 평균 {h.mean_months:.1f}개월 "
+            lines = (f"{h.since_year}년 이후 폐업 {h.n_closed}곳, 평균 {h.mean_months:.1f}개월 "
                      f"(서울에서 닫은 {result.query.industry} 평균 {h.baseline_months:.1f}개월).",)
             if h.has_open_business:
                 lines += ("현재 영업 중인 업소가 있습니다.",)
