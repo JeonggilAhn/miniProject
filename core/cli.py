@@ -93,8 +93,9 @@ def _execute(args) -> SiteResult:
     for name in ("address", "floor", "area", "industry"):
         if getattr(args, name, None) in (None, ""):
             raise InputError("missing", name)
+    tier = args.tier if args.cmd == "report" else "member"
     raw = {"address": args.address, "floor": args.floor, "area": args.area,
-           "industry": args.industry, "franchise": args.franchise, "tier": "member"}
+           "industry": args.industry, "franchise": args.franchise, "tier": tier}
     query = validate_input(raw)
     loc = geocode(query.address)
     return run(query, loc)
