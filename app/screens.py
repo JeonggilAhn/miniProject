@@ -12,8 +12,6 @@ import streamlit as st
 SEOUL_URL = "https://golmok.seoul.go.kr"
 INDUSTRIES = ("한식", "분식", "경양식", "일식", "중국식", "호프·치킨", "카페")
 GRADE_LABEL = {"low": "낮음", "mid": "보통", "high": "높음"}
-GRADE_COLOR = {"low": "green", "mid": "orange", "high": "red"}
-GRADE_ICON = {"low": "🟢", "mid": "🟠", "high": "🔴"}
 INDUSTRY_ICON = {"한식": "🍚", "분식": "🍢", "경양식": "🍝", "일식": "🍣", "중국식": "🥟", "호프·치킨": "🍗", "카페": "☕"}
 # Aqua Splash 근사 #85CED1 은 면(막대·배경)에만, 선·글자는 흰 배경 대비 4.5:1 이상인 진한 톤.
 AQUA = "#85CED1"
@@ -21,24 +19,15 @@ CHART_COLOR = "#2A8A91"
 PRIMARY = "#1F6F75"
 LEVEL_LABEL = {"spot": "이 호실 기준", "floor": "같은 층 기준 (호실 확정 아님)",
                "building": "같은 건물 기준 (층·호실 확정 아님)", "none": "기록 없음"}
-HISTORY_TITLE = {
-    "spot": "이 호실을 거쳐 간 업소",
-    "floor": "같은 층을 거쳐 간 업소 (호실 확정 아님)",
-    "building": "같은 건물을 거쳐 간 업소 (층·호실 확정 아님)",
-    "none": "기록 없음",
-}
-CLOSED_PREFIX = {"spot": "", "floor": "같은 층 ", "building": "건물 "}
 AREA_TOL = 0.15
 AREA_DEFAULT = 30.0
 UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
-TENURE_LABEL = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 OPERATOR_NOTE = "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다."
 MAP_NOTICE = "지도를 움직이거나 클릭하면 보는 위치가 카카오로 전송됩니다."
 SEOUL_CENTER = (37.5665, 126.9780)
-CARD_HEIGHT = 330
 DIVERGENCE_SHORT = "등급은 모델 추정이라 실측치와 다를 수 있습니다. 실측치를 먼저 보세요."
 DIVERGENCE_NOTE = ("등급은 자치구·면적·층·가맹까지 반영한 모델 추정이라 같은 조건 실측치와 다를 수 있습니다. "
-                   "판단은 왼쪽 실측치를 먼저 보세요.")
+                   "판단은 실측치를 먼저 보세요.")
 
 TIMING_LABELS = ["0~6개월", "6~12개월", "12~18개월", "18~24개월", "24~30개월", "30~36개월"]
 
@@ -174,7 +163,7 @@ def apply_map_click(lat: float, lng: float) -> bool:
         st.session_state["addr_input"] = res.address
         st.session_state["map_marker"] = (float(lat), float(lng))
         st.session_state["map_msg"] = (
-            "ok", f"선택한 주소: {esc(res.address)} → 왼쪽 주소 칸에 입력했습니다. "
+            "ok", f"선택한 주소: {esc(res.address)} → 주소 칸에 입력했습니다. "
                   "층·면적·업종을 확인하고 분석을 누르세요.")
         return True
     st.session_state["map_msg"] = ("warn", GEO_ERR.get(res.code, GEO_ERR["error"]))
@@ -223,30 +212,70 @@ def render_map_picker() -> None:
         (st.success if msg[0] == "ok" else st.warning)(msg[1])
 
 
+def render_input_card(collapsed: bool) -> dict | None:
+    """입력 카드. 분석 성공 뒤에는 숨기지만 그려 두어 위젯 값이 남게 한다.
+
+    지도는 주소 칸보다 먼저 그려야 클릭 결과를 칸에 채울 수 있다. 숨긴 동안에는 지도를 부르지 않는다.
+    """
+    with st.container(key="inputcard_hidden" if collapsed else "inputcard"):
+        if _map_usable():
+            if st.toggle("지도에서 위치 고르기", key="map_on") and not collapsed:
+                render_map_picker()
+        elif not collapsed:
+            render_map_picker()  # 지도를 쓸 수 없다는 안내 문구만 나온다
+        return render_form()
+
+
+def _map_usable() -> bool:
+    from app import backend_adapter
+    return bool(backend_adapter.MAP_AVAILABLE and backend_adapter.get_map_js_key())
+
+
+def render_header() -> None:
+    with st.container(key="header"):
+        st.markdown("#### :material/home: 이 자리, 괜찮을까?")
+        st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 살펴봐요")
+
+
+def edit_conditions() -> None:
+    st.session_state["edit_open"] = True
+
+
+def render_summary_bar(outcome) -> None:
+    """분석 성공 뒤 한 줄 요약과 '조건 바꾸기'."""
+    with st.container(key="summarybar"):
+        text, btn = st.columns([6, 1.3], vertical_alignment="center")
+        with text:
+            st.markdown(":material/location_on: " + esc(_input_summary(outcome.result)))
+        with btn:
+            st.button("조건 바꾸기", key="edit_btn", on_click=edit_conditions, width="stretch")
+
+
 def render_form() -> dict | None:
-    """왼쪽 사이드바 입력. 분석 버튼을 누르면 원시 dict, 아니면 None."""
-    with st.sidebar:
-        st.markdown("### 이 자리, 괜찮을까?")
-        st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 봅니다")
-        st.header("입력")
-        with st.form("site_form", border=False):
-            address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 노원로 123",
-                                    key="addr_input")
-            st.caption("주소는 카카오로 전송됩니다. 이름·연락처 등 개인정보는 입력하지 마세요.")
-            floor = st.number_input("층 (지하 1층은 -1)", min_value=-3, max_value=50, value=1, step=1)
-            if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
-                st.session_state["area_input"] = st.session_state.pop("area_pending")
-            st.session_state.setdefault("area_input", AREA_DEFAULT)
+    """주소·층·면적·가맹·업종 폼. 살펴보기 버튼을 누르면 원시 dict, 아니면 None."""
+    with st.form("site_form", border=False):
+        address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 노원로 123",
+                                key="addr_input")
+        c_floor, c_area, c_fr = st.columns([1, 1, 1.4])
+        with c_floor:
+            floor = st.number_input("층 (지하 1층은 -1)", min_value=-3, max_value=50, value=1, step=1,
+                                    key="floor_input")
+        if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
+            st.session_state["area_input"] = st.session_state.pop("area_pending")
+        st.session_state.setdefault("area_input", AREA_DEFAULT)
+        with c_area:
             area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, step=1.0, key="area_input",
                                    help="계약서·건축물대장의 영업장 면적 기준. 같은 호실 판정은 이 값의 ±15%로 합니다.")
-            industry = st.pills("업종", INDUSTRIES, selection_mode="single", default=INDUSTRIES[0],
-                                format_func=lambda x: f"{INDUSTRY_ICON.get(x, '')} {x}", key="industry_pill")
+        with c_fr:
             franchise = st.segmented_control("가맹점 여부", ("아니오", "예"), selection_mode="single",
                                              default="아니오", key="franchise_btn")
-            submitted = st.form_submit_button("분석", type="primary", width="stretch")
-        if st.session_state.get("area_reset_note"):
-            st.caption(f"새 주소라 앞 주소에서 가져온 면적 대신 기본값 {AREA_DEFAULT:g}㎡로 분석했습니다. "
-                       "계약서 면적으로 바꿔 다시 분석하세요.")
+        industry = st.pills("업종", INDUSTRIES, selection_mode="single", default=INDUSTRIES[0],
+                            format_func=lambda x: f"{INDUSTRY_ICON.get(x, '')} {x}", key="industry_pill")
+        st.caption("주소는 카카오로 전송돼요. 이름·연락처 등 개인정보는 입력하지 마세요.")
+        submitted = st.form_submit_button("살펴보기", type="primary", width="stretch", key="submit_btn")
+    if st.session_state.get("area_reset_note"):
+        st.caption(f"새 주소라 앞 주소에서 가져온 면적 대신 기본값 {AREA_DEFAULT:g}㎡로 분석했어요. "
+                   "계약서 면적으로 바꿔 다시 살펴보세요.")
     raw = {
         "address": address,
         "floor": int(floor),
@@ -347,15 +376,48 @@ def _industry_noun(industry: str) -> str:
     return "카페" if industry == "카페" else f"{industry}집"
 
 
+def _josa_i_ga(word: str) -> str:
+    """받침이 있으면 '이', 없으면 '가'."""
+    ch = word[-1:] if word else ""
+    if "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 == 0:
+        return "가"
+    return "이"
+
+
 def _round_half_up(x: float) -> int:
     return int(math.floor(x + 0.5))
 
 
-def banner_sentence(c) -> str:
-    """배너 큰 문장. 10곳 중 k곳 (0이면 1곳 미만)."""
-    k = _round_half_up(c.rate_2y * 10)
-    head = f"같은 조건으로 문을 연 {_industry_noun(c.industry)} 10곳 중 "
-    return head + ("1곳 미만이" if k <= 0 else f"{k}곳이") + " 2년 안에 문을 닫았습니다"
+def friendly_ratio(rate: float) -> str:
+    """'4곳 중 1곳'(1/n 에 가까울 때) 또는 '10곳 중 k곳'(0이면 '10곳 중 1곳 미만')."""
+    best = None
+    for n in range(2, 11):
+        d = abs(rate - 1 / n)
+        if d <= 0.015 and (best is None or d < best[0]):
+            best = (d, n)
+    if best:
+        return f"{best[1]}곳 중 1곳"
+    k = _round_half_up(rate * 10)
+    return "10곳 중 1곳 미만" if k <= 0 else f"10곳 중 {k}곳"
+
+
+def hero_headline(c) -> str:
+    return f"이 조건이면 {friendly_ratio(c.rate_2y)}이 2년 안에 문을 닫았어요"
+
+
+def pictogram_states(rate: float) -> list[str]:
+    """10칸 상태. 채운 칸 = floor(rate x 10), 나머지가 0.25칸 이상이면 연한 칸 하나."""
+    full = min(10, int(math.floor(rate * 10 + 1e-9)))
+    part = full < 10 and (rate * 10 - full) >= 0.25
+    return ["full" if i < full else ("part" if (i == full and part) else "empty") for i in range(10)]
+
+
+def render_pictogram(rate: float) -> None:
+    """가게 아이콘 10개 (차트 아님). 색은 CSS가 칸 상태(key)로 정한다."""
+    with st.container(key="picto", horizontal=True, gap="small"):
+        for i, state in enumerate(pictogram_states(rate)):
+            with st.container(key=f"pc_{state}_{i}", width="content"):
+                st.markdown(":material/storefront:")
 
 
 def _input_summary(result) -> str:
@@ -378,62 +440,46 @@ def _input_summary(result) -> str:
     return " · ".join(parts)
 
 
-
-def divergence_banner(result) -> str | None:
-    """실측치와 보조 등급이 엇갈릴 때 배너에 붙는 한 줄. 아니면 None."""
-    r, c = result.risk, result.cohort
-    if r is None or c is None or r.divergence is None or not r.divergence.sentence:
-        return None
-    return (f"보조 위험 등급은 '{GRADE_LABEL.get(r.grade, '?')}'으로 이 실측치({c.rate_2y * 100:.1f}%)와 다릅니다. "
-            "판단은 실측치를 먼저 보세요.")
+def _where(c) -> str:
+    return f"{c.industry} · {c.area_bin}㎡ · {'지하' if c.underground else '지상'}"
 
 
-def render_banner(result) -> None:
-    with st.container(key="banner"):
-        c = result.cohort
-        with st.container():
-            with st.container(key="banner_small"):
-                st.markdown(esc(_input_summary(result)))
-            if c is None:
-                with st.container(key="banner_big"):
-                    st.markdown("같은 조건 실측치를 불러오지 못했습니다")
-            elif c.small_sample:
-                with st.container(key="banner_big"):
-                    st.markdown("같은 조건 표본이 부족합니다")
-                with st.container(key="banner_sub"):
-                    st.markdown(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'}, "
-                                f"표본 {c.n:,}곳뿐이라 비율을 믿기 어렵습니다")
-            else:
-                diff = (c.rate_2y - c.overall_rate_2y) * 100
-                with st.container(key="banner_big"):
-                    st.markdown(esc(banner_sentence(c)))
-                with st.container(key="banner_sub"):
-                    st.markdown(f"{esc(c.industry)} · {esc(c.area_bin)}㎡ · {'지하' if c.underground else '지상'}, "
-                                f"표본 {c.n:,}곳 · 서울 {esc(c.industry)} 전체 {c.overall_rate_2y * 100:.1f}%보다 "
-                                f"{abs(diff):.1f}%p {'높음' if diff >= 0 else '낮음'}")
-                note = divergence_banner(result)
-                if note:
-                    with st.container(key="banner_note"):
-                        st.markdown(esc(note))
-
-
-def _failed(msg: str) -> None:
-    st.info(msg)
-
-
-def _card_cohort(result, secs) -> None:
-    st.markdown("**같은 조건 2년 내 폐업률**")
-    c = result.cohort
-    if c is None:
-        _failed("같은 조건 실측치를 불러오지 못했습니다.")
-        return
-    diff = (c.rate_2y - c.overall_rate_2y) * 100
-    st.metric("같은 조건 업소 중 2년 안에 폐업한 비율", f"{c.rate_2y * 100:.1f}%",
-              delta=f"업종 전체 {c.overall_rate_2y * 100:.1f}% 대비 {diff:+.1f}%p", delta_color="inverse",
-              label_visibility="collapsed")
-    st.caption(f"표본 {c.n:,}곳 · 주소와 무관, 업종·면적·층이 같은 업소 기준")
-    if c.small_sample:
-        st.caption("참고용(표본 부족)")
+def render_hero(result) -> None:
+    c, r = result.cohort, result.risk
+    with st.container(key="hero"):
+        with st.container(key="hero_eyebrow"):
+            st.markdown("비슷한 가게들의 2년 기록")
+        if c is None:
+            with st.container(key="hero_head"):
+                st.markdown("같은 조건 실측치를 불러오지 못했어요")
+        elif c.small_sample:
+            with st.container(key="hero_head"):
+                st.markdown("같은 조건 표본이 부족해요")
+            with st.container(key="hero_basis"):
+                st.markdown(f"{esc(_where(c))}, 표본 {c.n:,}곳뿐이라 비율을 믿기 어려워요")
+            st.caption("참고용(표본 부족)")
+        else:
+            diff = (c.rate_2y - c.overall_rate_2y) * 100
+            left, right = st.columns([3.3, 1.5], vertical_alignment="center")
+            with left:
+                with st.container(key="hero_head"):
+                    st.markdown(hero_headline(c))
+            with right:
+                with st.container(key="hero_pct"):
+                    st.markdown(f"{c.rate_2y * 100:.1f}%")
+                with st.container(key="hero_pctlabel"):
+                    st.markdown("같은 조건 2년 내 폐업률")
+            render_pictogram(c.rate_2y)
+            with st.container(key="hero_basis"):
+                st.markdown(f"서울 {esc(c.industry)} 전체 평균({c.overall_rate_2y * 100:.1f}%)보다 "
+                            f"{abs(diff):.1f}%p {'높아요' if diff >= 0 else '낮아요'} · "
+                            f"업종·면적·층이 같은 가게 {c.n:,}곳 기준 (주소와 무관)")
+        if r is not None:
+            diverged = r.divergence is not None and bool(r.divergence.sentence)
+            with st.container(key="chip_div" if diverged else "chip_ok"):
+                st.markdown(f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}" + (" (실측과 다름)" if diverged else ""))
+            if diverged:
+                st.caption(DIVERGENCE_SHORT)
 
 
 def factor_summary(risk, franchise: bool) -> str | None:
@@ -456,60 +502,113 @@ def factor_summary(risk, franchise: bool) -> str | None:
     return " / ".join(out) or None
 
 
-def _card_risk(result, secs) -> None:
-    st.markdown("**보조 위험 등급**")
-    r = result.risk
-    if r is None:
-        _failed("위험 등급을 불러오지 못했습니다.")
-        return
-    grades = ("low", "mid", "high")
-    diverged = r.divergence is not None and bool(r.divergence.sentence)
-    with st.container(key=f"gradebig_{r.grade}" + ("_div" if diverged else "")):
-        st.markdown(GRADE_LABEL.get(r.grade, "?") + (" · 실측과 다름" if diverged else ""))
-    bars = st.columns(3, gap="small")
-    for col, g in zip(bars, grades):
-        with col:
-            st.container(key=f"bar_{'on' if r.grade == g else 'off'}_{g}", height=8)
-    labels = st.columns(3, gap="small")
-    for col, g in zip(labels, grades):
-        with col:
-            with st.container(key=f"lbl_{'on' if r.grade == g else 'off'}_{g}"):
-                st.markdown(GRADE_LABEL[g])
-    line = factor_summary(r, bool(getattr(result.query, "franchise", False)))
-    if line:
-        st.caption(esc(line))
-    if r.divergence is not None and r.divergence.sentence:
-        st.caption(DIVERGENCE_SHORT)
-    else:
-        st.caption("모델 추정이며 실측치를 보조합니다.")
+# ---- 이 자리 이야기 ----
+TOPIC = {"spot": "이 자리는", "floor": "같은 층은", "building": "같은 건물은"}
+CLOSED_PREFIX = {"spot": "", "floor": "같은 층에서 ", "building": "같은 건물에서 "}
 
 
-def _card_history(result, secs) -> None:
-    h = result.history
+def story_title(h) -> str:
     if h is None:
-        st.markdown("**이 호실의 이력**")
-        _failed("호실 이력을 불러오지 못했습니다.")
-        return
-    st.markdown(f"**{HISTORY_TITLE.get(h.level, '이 호실의 이력')}**")
-    n_op = getattr(h, "n_operator_changes", None)
-    closed = (f"{CLOSED_PREFIX.get(h.level, '')}폐업 {h.n_closed}곳" if h.n_closed
-              else f"{CLOSED_PREFIX.get(h.level, '')}폐업 기록 없음")
+        return "호실 이력을 불러오지 못했어요"
     if h.level == "none":
-        value = "없음"
-    elif n_op is not None:
-        value = f"{closed} · 교체 {n_op}번"
-    else:
-        value = closed
-    st.metric("폐업한 업소", value, label_visibility="collapsed")
-    st.caption(f"판정 수준: {LEVEL_LABEL.get(h.level, '확인 불가')}")
-    if h.level != "none" and h.mean_months is not None:
-        st.markdown(f"{h.n_closed}번 바뀜, 평균 {h.mean_months:.1f}개월")
+        return "이 자리의 음식점·카페 기록을 찾지 못했어요"
+    topic = TOPIC.get(h.level, "이 자리는")
+    years = getattr(h, "operator_years", None)
+    n_op = getattr(h, "n_operator_changes", None)
+    if years:
+        return f"{topic} {years[0]}년부터 운영자 {len(years)}명이 거쳐 갔어요"
+    if n_op:
+        return f"{topic} 지금 인허가로 운영자가 {n_op}번 바뀌었어요"
+    if h.n_closed:
+        return f"{topic} 가게 {h.n_closed}곳이 문을 닫았어요"
     if h.has_open_business:
-        st.caption({"building": "이 건물에 영업 중인 업소가 있습니다.",
-                    "floor": "같은 층에 영업 중인 업소가 있습니다."}.get(
-            h.level, "현재 영업 중인 업소가 있습니다."))
-    if h.level != "none":
-        st.caption("전체 문장은 아래 '자세히 보기'에서 볼 수 있습니다.")
+        return f"{topic} 지금 가게가 영업 중이에요"
+    return f"{topic} 뚜렷한 기록이 아직 없어요"
+
+
+def story_body(h) -> list[str]:
+    """이야기 카드 본문 줄 (이미 사용자에게 보일 문장, 표시할 때 escape)."""
+    if h is None or h.level == "none":
+        return []
+    lines = []
+    n_op = getattr(h, "n_operator_changes", None)
+    if n_op is not None:
+        sure = getattr(h, "n_operator_changes_sure", None)
+        lines.append(f"가게를 넘긴 기록이 {int(n_op)}번" + (f"(확실 {int(sure)}번)" if sure is not None else "") + " 있어요.")
+    elif getattr(h, "operator_info", None) == "unlinked":
+        lines.append(UNLINKED_NOTE + ".")
+    if h.n_closed:
+        mean = getattr(h, "mean_months", None)
+        lines.append(f"문을 닫은 가게는 {h.n_closed}곳" + (f", 평균 {mean:.1f}개월 영업했어요." if mean is not None else "이에요."))
+    else:
+        lines.append("폐업 기록은 없어요.")
+    scope = getattr(h, "operator_scope", None)
+    if h.has_open_business:
+        if h.level == "building" and scope != "building":
+            lines.append("이 건물에 영업 중인 가게가 있어요.")
+        else:
+            ind = getattr(h, "open_industry", None)
+            if ind:
+                noun = _industry_noun(ind)
+                lines.append(f"지금은 {noun}{_josa_i_ga(noun)} 영업하고 있어요.")
+            else:
+                lines.append("지금도 영업 중인 가게가 있어요.")
+    return lines
+
+
+def fact_tiles(h) -> list[tuple[str, str, str, bool]]:
+    """숫자 타일 3칸: (큰 값, 라벨, 보조 줄, 주황 강조 여부). 날짜는 연도까지만."""
+    years = getattr(h, "operator_years", None)
+    n_op = getattr(h, "n_operator_changes", None)
+    if years:
+        t1 = (f"{len(years)}명", "거쳐 간 운영자", f"{years[0]}년부터", False)
+    elif n_op is not None:
+        t1 = (f"{int(n_op)}번", "운영자 교체", "지금 인허가 기준", False)
+    else:
+        t1 = ("-", "운영자 교체", "정보 없음", False)
+    tenures = getattr(h, "operator_tenures", None)
+    if tenures:
+        k = sum(1 for b in tenures if b == "lt1y")
+        share = getattr(h, "operator_short_share", None)
+        sub = f"지난 {len(tenures)}명 중" + (f" · 서울 평균 {share * 100:.0f}%" if share is not None else "")
+        t2 = (f"{k}명", "1년 안에 넘긴 운영자", sub, k > 0)
+    else:
+        entries = getattr(h, "entries", None) or ()
+        k = sum(1 for e in entries if e.months < 12)
+        t2 = (f"{k}곳", "1년 안에 닫은 가게", f"폐업 {len(entries)}곳 중" if entries else "폐업 기록 없음", k > 0)
+    mean = getattr(h, "mean_months", None)
+    t3 = (f"{h.n_closed}곳", f"{CLOSED_PREFIX.get(h.level, '')}문 닫은 가게".strip(),
+          f"평균 {mean:.1f}개월 영업" if (h.n_closed and mean is not None) else "", False)
+    return [t1, t2, t3]
+
+
+def render_facts(result) -> None:
+    """이 자리 이야기: 제목 한 줄 + 숫자 타일 3칸 + 판정 단위·영업 중 한 줄."""
+    h = result.history
+    with st.container(key="facts"):
+        with st.container(key="st_label_a"):
+            st.markdown("이 자리 이야기")
+        with st.container(key="st_title_a"):
+            st.markdown(esc(story_title(h)))
+        if h is None:
+            st.info("호실 이력을 불러오지 못했어요.")
+            return
+        if h.level == "none":
+            return
+        cols = st.columns(3)
+        for i, (col, (val, label, sub, warn)) in enumerate(zip(cols, fact_tiles(h)), 1):
+            with col:
+                with st.container(key=f"tile_{i}" + ("_warn" if warn else "")):
+                    with st.container(key=f"tileval_{i}"):
+                        st.markdown(esc(val))
+                    with st.container(key=f"tilelbl_{i}"):
+                        st.markdown(esc(label))
+                    if sub:
+                        with st.container(key=f"tilesub_{i}"):
+                            st.markdown(esc(sub))
+        body = [line.rstrip(".") for line in story_body(h)
+                if not line.startswith(("문을 닫은", "폐업 기록"))]
+        st.caption(" · ".join([LEVEL_LABEL.get(h.level, "확인 불가")] + [esc(x) for x in body]))
 
 
 def _history_detail(result, secs) -> None:
@@ -519,6 +618,8 @@ def _history_detail(result, secs) -> None:
     st.markdown(f"**이력 상세 · {LEVEL_LABEL.get(h.level, '확인 불가')}**")
     if "history" in secs:
         _lines(secs["history"], skip=(OPERATOR_NOTE,))
+    if getattr(h, "operator_years", None):
+        st.caption(OP_INDUSTRY_NOTE)
     if getattr(h, "n_operator_changes", None):
         st.caption(OPERATOR_NOTE)
 
@@ -540,29 +641,31 @@ def note_markdown(report) -> str:
 
 
 CHECK_ITEMS = ("권리금 금액·포함 항목", "시설 인수 목록", "비우는 날짜")
+CHECK_TRIGGER = "권리금"
 
 
 def render_questions(report, secs) -> None:
     sec = secs.get("questions")
     if sec is None:
         return
-    head, btn = st.columns([4, 1], vertical_alignment="center")
-    with head:
-        st.subheader(esc(sec.title))
-    with btn:
-        st.download_button("노트 내려받기", data=note_markdown(report), file_name="site_note.md",
-                           mime="text/markdown", key="dl_note")
+    with st.container(key="check_head"):
+        st.markdown(f"계약 전에 꼭 물어볼 것 {len(sec.lines)}가지")
+    st.caption("중개사나 임대인에게 그대로 물어보세요.")
+    shown = False
     for i, line in enumerate(sec.lines, 1):
-        with st.container(key=f"qrow_{i}"):
-            num, body = st.columns([1, 14], vertical_alignment="top")
-            with num:
-                with st.container(key=f"qnum_{i}"):
-                    st.markdown(str(i))
+        with st.container(key=f"qcard_{i}"):
+            icon, body = st.columns([1, 14], vertical_alignment="top")
+            with icon:
+                with st.container(key=f"qicon_{i}"):
+                    st.markdown(":material/forum:")
             with body:
                 st.markdown(esc(line))
-                if i == 1:
+                if not shown and CHECK_TRIGGER in line:
+                    shown = True
                     for j, item in enumerate(CHECK_ITEMS):
                         st.checkbox(item, key=f"chk_{j}")
+    st.download_button("노트 내려받기", data=note_markdown(report), file_name="site_note.md",
+                       mime="text/markdown", key="dl_note")
 
 
 def by_area_chart(rows) -> alt.LayerChart:
@@ -575,7 +678,8 @@ def by_area_chart(rows) -> alt.LayerChart:
     })
     base = alt.Chart(data).encode(
         y=alt.Y("구간:N", sort=list(data["구간"]), title=None, axis=alt.Axis(labelAngle=0)),
-        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None),
+        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None,
+                scale=alt.Scale(domain=[0, max(0.05, float(data["폐업률"].max()) * 1.45)])),
         tooltip=["구간", "라벨"],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, size=18).encode(
@@ -588,7 +692,7 @@ def by_area_chart(rows) -> alt.LayerChart:
 
 def _survival_block(c) -> None:
     if not c.survival:
-        st.info("생존 곡선을 그릴 수 있는 표본이 부족합니다.")
+        st.info("생존 곡선을 그릴 수 있는 표본이 부족해요.")
         return
     months = [k for k in (12, 24, 36) if k in c.survival]
     df = pd.DataFrame({"개업 후": ["0년"] + [f"{k // 12}년" for k in months],
@@ -607,7 +711,7 @@ def render_charts(result) -> None:
         with left:
             with st.container(key="panel_area"):
                 st.markdown("**면적이 다르면? (과거 실측)**")
-                st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률. 조건을 바꾸면 위험이 줄어든다는 뜻은 아닙니다.")
+                st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률이에요. 조건을 바꾸면 위험이 줄어든다는 뜻은 아니에요.")
                 st.altair_chart(by_area_chart(rows), width="stretch")
         with right:
             with st.container(key="panel_surv"):
@@ -619,95 +723,81 @@ def render_charts(result) -> None:
             _survival_block(c)
 
 
+# ---- 거쳐 간 가게 타임라인 ----
 OP_CHIP = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상", "now": "지금"}
-OP_CHAIN_COLS = 7
+OP_SENTENCE = {"ge3y": "3년 넘게 운영하다 넘겼어요", "1to3y": "1~3년 운영하다 넘겼어요",
+               "lt1y": "1년도 안 되어 넘겼어요"}
+OP_SENTENCE_UNKNOWN = "운영하다 넘겼어요"
+OP_SAME_LICENCE = "같은 인허가"
+OP_INDUSTRY_NOTE = "업종은 지금 인허가 기준입니다. 지난 운영자의 업종은 기록이 없어 알 수 없습니다."
+SHORT_CAVEAT = ("짧은 기간 안에 넘긴 건 창업이 어려웠을 가능성이 있지만, 이 자료로 확정할 수는 없어요. "
+                "상호는 표시하지 않아요.")
+TIMELINE_TITLE = {
+    "spot": "이 자리를 거쳐 간 가게",
+    "floor": "같은 층을 거쳐 간 가게 (호실 확정 아님)",
+    "building": "같은 건물을 거쳐 간 가게 (층·호실 확정 아님)",
+}
 
 
 def op_chain_summary(h) -> str | None:
-    """'지난 운영자 5명 중 2명이 1년 안에 넘김 · 서울 일식 평균 18%'. 구간이 없으면 None."""
+    """'지난 운영자 5명 중 2명이 1년 안에 넘겼어요 · 서울 일식 평균 18%'. 구간이 없으면 None."""
     t = getattr(h, "operator_tenures", None)
     if not t:
         return None
     k = sum(1 for b in t if b == "lt1y")
-    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘김"
+    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼어요"
     share, ind = getattr(h, "operator_short_share", None), getattr(h, "open_industry", None)
     if share is not None and ind:
         s += f" · 서울 {esc(ind)} 평균 {share * 100:.0f}%"
     return s
 
 
-def render_operator_chain(h) -> None:
-    """지난 운영자별 운영 기간 구간을 순서대로 칩으로. 날짜·지금 운영자 기간은 보이지 않는다."""
-    t = getattr(h, "operator_tenures", None)
-    if not t:
-        return
-    with st.container(key="opchain"):
-        st.markdown("**운영자가 이어진 순서** (지금 인허가 안, 운영 기간 구간)")
-        chips = list(t) + ["now"]
-        for start in range(0, len(chips), OP_CHAIN_COLS):
-            cols = st.columns(OP_CHAIN_COLS, gap="small")
-            for j, (col, b) in enumerate(zip(cols, chips[start:start + OP_CHAIN_COLS])):
-                with col:
-                    with st.container(key=f"opc_{b}_{start + j}"):
-                        st.markdown(OP_CHIP[b])
-        summary = op_chain_summary(h)
-        if summary:
-            with st.container(key="opsum"):
-                st.markdown(summary)
-        st.caption("1년 안에 넘긴 양도는 창업 실패일 가능성이 있지만, 이 자료로 확정할 수는 없습니다.")
-
-
-def open_now_text(h) -> str:
-    """'지금 영업 중 · 중국식 · 운영자 교체 5번(확실 4번)'. 업종·교체가 없으면 그 부분만 생략. 개업 시점·기간은 쓰지 않는다."""
-    scope = getattr(h, "operator_scope", None) or ("floor" if getattr(h, "level", None) == "floor" else None)
-    if getattr(h, "level", None) == "building" and scope != "building":
-        return "이 건물에 영업 중인 업소가 있습니다"
-    parts = [{"floor": "같은 층 영업 중", "building": "같은 건물 영업 중"}.get(scope, "지금 영업 중")]
-    ind = getattr(h, "open_industry", None)
-    if ind:
-        parts.append(esc(ind))
-    n_op = getattr(h, "n_operator_changes", None)
-    if n_op is not None:
-        sure = getattr(h, "n_operator_changes_sure", None)
-        parts.append(f"운영자 교체 {int(n_op)}번" + (f"(확실 {int(sure)}번)" if sure is not None else ""))
-    elif getattr(h, "operator_info", None) == "unlinked":
-        parts.append(UNLINKED_NOTE)
-    return " · ".join(parts)
-
-
-OP_SAME_LICENCE = "같은 인허가"
-OP_INDUSTRY_NOTE = "업종은 지금 인허가 기준입니다. 지난 운영자의 업종은 기록이 없어 알 수 없습니다."
+def now_sentence(industry: str | None) -> str:
+    if not industry:
+        return "지금 영업 중이에요"
+    noun = _industry_noun(industry)
+    return f"지금 {noun}{_josa_i_ga(noun)} 영업하고 있어요"
 
 
 def history_rows(h) -> list[dict]:
     """타임라인 행: 폐업 업소 + 지금 인허가 안 운영자들 + 지금. 시작 순서. 상호·월일은 없다.
 
     kind: closed(폐업) | operator(넘김) | now(지금 운영자).
-    지금 운영자 시작 연도는 숨긴다(12/22 보안 결정): 지금 행은 연도 없이, 바로 앞 운영자는 끝 연도 없이.
+    지금 운영자 시작 연도는 연도까지만 보인다(12/23 사용자 결정, 12/28 보안 검토 대상). 월일·영업 기간은 없다.
     """
     rows = []
     for e in (getattr(h, "entries", None) or ()):
         rows.append({"kind": "closed", "start": str(e.open_ym)[:4], "end": str(e.close_ym)[:4],
-                     "industry": e.industry, "badge": f"{e.months:.0f}개월 · 폐업", "short": e.months < 12})
+                     "industry": e.industry, "sentence": f"{e.months:.0f}개월 영업하고 문을 닫았어요",
+                     "badge": f"{e.industry} · 폐업", "short": e.months < 12})
     years = getattr(h, "operator_years", None)
     tenures = getattr(h, "operator_tenures", None) or ()
     sure = getattr(h, "operator_sure", None) or ()
-    ind = getattr(h, "open_industry", None) or "업종 미상"
+    ind = getattr(h, "open_industry", None) or ""
     if years:
         for k in range(len(years) - 1):
             b = tenures[k] if k < len(tenures) else None
-            kind_txt = "넘김" if (k < len(sure) and sure[k]) else "넘김(추정)"
-            end = str(years[k + 1]) if k + 1 < len(years) - 1 else ""
+            is_sure = k < len(sure) and sure[k]
+            end = str(years[k + 1])
             rows.append({"kind": "operator", "start": str(years[k]), "end": end, "industry": OP_SAME_LICENCE,
-                         "badge": f"{OP_CHIP.get(b, '기간 미상')} · {kind_txt}", "short": b == "lt1y"})
-        rows.append({"kind": "now", "start": "", "end": "지금", "industry": ind,
-                     "badge": "지금 영업 중", "short": False})
+                         "sentence": OP_SENTENCE.get(b, OP_SENTENCE_UNKNOWN),
+                         "badge": OP_SAME_LICENCE if is_sure else f"{OP_SAME_LICENCE} · 넘김(추정)",
+                         "short": b == "lt1y"})
+        rows.append({"kind": "now", "start": str(years[-1]), "end": "지금", "industry": ind or "업종 미상",
+                     "sentence": now_sentence(ind), "badge": "영업 중", "short": False})
     elif getattr(h, "has_open_business", False) and (getattr(h, "level", None) != "building"
                                                      or getattr(h, "operator_scope", None) == "building"):
-        rows.append({"kind": "now", "start": "", "end": "지금", "industry": getattr(h, "open_industry", None) or "",
-                     "badge": "지금 영업 중", "short": False})
-    rows.sort(key=lambda r: (r["start"] or "9999", r["kind"] == "now"))
+        rows.append({"kind": "now", "start": "", "end": "지금", "industry": ind,
+                     "sentence": now_sentence(ind), "badge": "영업 중", "short": False})
+    rows.sort(key=lambda r: (r["kind"] == "now", r["start"] or "9999"))
     return rows
+
+
+def year_text(r: dict) -> str:
+    """'1997~2003', '2019~지금', '지금'."""
+    if not r["start"]:
+        return r["end"]
+    return f"{r['start']}~{r['end']}"
 
 
 def render_timeline(result) -> None:
@@ -715,39 +805,71 @@ def render_timeline(result) -> None:
     if h is None or h.level == "none":
         return
     rows = history_rows(h)
-    if not rows:
+    building_note = (h.level == "building" and getattr(h, "operator_scope", None) != "building"
+                     and h.has_open_business)
+    if not rows and not building_note:
         return
-    with st.container(key="timeline"):
-        st.markdown("**이 자리를 거쳐 간 가게**")
-        st.caption(f"{LEVEL_LABEL.get(h.level, '')} · 연도·업종·운영 기간만 표시합니다 (상호 비공개)")
-        if h.has_open_business:
-            with st.container(key="tlnow"):
-                st.markdown(open_now_text(h))
-        for i, r in enumerate(rows):
-            tone = "now" if r["kind"] == "now" else ("short" if r["short"] else r["kind"])
-            with st.container(key=f"tlrow_{tone}_{i}"):
-                c1, c2, c3 = st.columns([1.3, 1.4, 2.0], vertical_alignment="center")
-                with c1:
-                    st.markdown(f"**{(r['start'] + ' ~ ' + r['end']).strip()}**" if r["start"] else f"**{r['end']}**")
-                with c2:
-                    st.markdown(esc(r["industry"]))
-                with c3:
-                    st.markdown(esc(r["badge"]))
+    with st.container(key="story"):
+        with st.container(key="story_head"):
+            st.markdown(TIMELINE_TITLE.get(h.level, "거쳐 간 가게"))
         summary = op_chain_summary(h)
         if summary:
-            with st.container(key="opsum"):
+            with st.container(key="story_sub"):
                 st.markdown(summary)
-            st.caption("1년 안에 넘긴 양도는 창업 실패일 가능성이 있지만, 이 자료로 확정할 수는 없습니다.")
-        if getattr(h, "operator_years", None):
-            st.caption(OP_INDUSTRY_NOTE)
+        with st.container(key="story_rows"):
+            for i, r in enumerate(rows):
+                tone = "now" if r["kind"] == "now" else ("short" if r["short"] else r["kind"])
+                with st.container(key=f"tlrow_{tone}_{i}"):
+                    c1, c2, c3 = st.columns([1.2, 3.6, 2.2], vertical_alignment="center")
+                    with c1:
+                        with st.container(key=f"tly_{i}"):
+                            st.markdown(esc(year_text(r)))
+                    with c2:
+                        with st.container(key=f"tls_{i}"):
+                            st.markdown(esc(r["sentence"]))
+                    with c3:
+                        with st.container(key=f"tlb_{i}"):
+                            st.markdown(esc(r["badge"]))
+        if summary:
+            st.caption(SHORT_CAVEAT)
         if getattr(h, "n_operator_changes", None):
-            st.caption(OPERATOR_NOTE)
-        if h.level == "building" and getattr(h, "operator_scope", None) != "building" and h.has_open_business:
-            st.caption("이 건물에 영업 중인 업소가 있지만 층·호실을 확정하지 못해 운영자 이력은 표시하지 않습니다.")
+            st.caption("업종·운영자 교체를 읽는 법은 아래 '더 알아보기'에 있어요.")
+        if building_note:
+            st.caption("이 건물에 영업 중인 업소가 있지만 층·호실을 확정하지 못해 운영자 이력은 표시하지 않아요.")
+
+
+def render_more(result, secs) -> None:
+    """접힌 '더 알아보기': 차트·실측 문장·이력 상세·등급 근거·서울시 링크."""
+    c, r = result.cohort, result.risk
+    with st.expander("더 알아보기 · 면적이 다를 때 · 생존 곡선 · 데이터 기준"):
+        render_charts(result)
+        if c is not None and c.timing:
+            labels = TIMING_LABELS[: len(c.timing)]
+            st.caption("폐업 시기: 개업 후 6개월 구간마다 문을 닫은 업소 비율")
+            df = pd.DataFrame({"구간": labels, "폐업 비율": [float(v) for v in c.timing]})
+            st.altair_chart(timing_chart(df), width="stretch")
+        if "cohort" in secs:
+            _lines(secs["cohort"])
+        _history_detail(result, secs)
+        if r is not None and r.divergence is not None and r.divergence.sentence:
+            st.markdown("**등급과 실측치가 다른 이유**")
+            st.markdown(esc(DIVERGENCE_NOTE + " " + r.divergence.sentence))
+        if r is not None:
+            st.markdown(f"**참고 등급 · {esc(GRADE_LABEL.get(r.grade, '?'))}**")
+            line = factor_summary(r, bool(getattr(result.query, "franchise", False)))
+            if line:
+                st.caption(esc(line))
+            st.caption("모델 추정이며 실측치를 보조해요.")
+            if r.factors:
+                st.markdown("**등급 요인**")
+                for f in r.factors:
+                    way = "등급을 높이는 쪽" if f.contribution > 0 else "등급을 낮추는 쪽"
+                    st.markdown(f"- {esc(FEATURE_LABEL.get(f.feature, f.feature))}: {way}")
+        st.link_button("서울시 상권분석서비스에서 동네 정보 보기", SEOUL_URL)
 
 
 def render_result(outcome) -> None:
-    """결과: 배너, 핵심 카드 3개, 확인 질문, 차트, 타임라인, 접힌 상세, 안내."""
+    """결과: 요약 카드, 이야기 카드 2개, 타임라인, 확인 질문, 더 알아보기, 안내."""
     result, report = outcome.result, outcome.report
     secs = {s.key: s for s in report.sections}
 
@@ -763,44 +885,19 @@ def render_result(outcome) -> None:
                 notes.append(m)
         st.warning(" ".join(notes))
 
-    render_banner(result)
-
-    cols = st.columns(3)
-    for n, (col, card) in enumerate(zip(cols, (_card_cohort, _card_risk, _card_history)), 1):
-        with col:
-            with st.container(key=f"card{n}", height=CARD_HEIGHT):
-                card(result, secs)
-
+    render_hero(result)
+    render_facts(result)
     render_area_notice(result)
     render_questions(report, secs)
-    render_charts(result)
     render_timeline(result)
+    render_more(result, secs)
 
-    c, r = result.cohort, result.risk
-    with st.expander("자세히 보기"):
-        _history_detail(result, secs)
-        if "cohort" in secs:
-            _lines(secs["cohort"])
-        if c is not None and c.timing:
-            labels = TIMING_LABELS[: len(c.timing)]
-            st.caption("폐업 시기: 개업 후 6개월 구간마다 문을 닫은 업소 비율")
-            df = pd.DataFrame({"구간": labels, "폐업 비율": [float(v) for v in c.timing]})
-            st.altair_chart(timing_chart(df), width="stretch")
-        if r is not None and r.divergence is not None and r.divergence.sentence:
-            st.markdown("**등급과 실측치가 다른 이유**")
-            st.markdown(esc(DIVERGENCE_NOTE + " " + r.divergence.sentence))
-        if r is not None and r.factors:
-            st.markdown("**등급 요인**")
-            for f in r.factors:
-                way = "등급을 높이는 쪽" if f.contribution > 0 else "등급을 낮추는 쪽"
-                st.markdown(f"- {esc(FEATURE_LABEL.get(f.feature, f.feature))}: {way}")
-
-    if "notice" in secs:
-        for line in secs["notice"].lines:
-            st.caption(esc(line))
-    else:
-        st.caption("과거 통계이며 자리의 가치를 평가하지 않습니다.")
-    st.link_button("서울시 상권분석서비스에서 동네 정보 보기", SEOUL_URL)
+    with st.container(key="footer"):
+        if "notice" in secs:
+            for line in secs["notice"].lines:
+                st.caption(esc(line))
+        else:
+            st.caption("과거 통계이며 자리의 가치를 평가하지 않아요.")
 
 
 SOURCES = (
@@ -812,6 +909,6 @@ SOURCES = (
 
 
 def render_sources() -> None:
-    for line in SOURCES:
-        st.caption(line)  # 고정 문구라 escape 하지 않는다
-
+    with st.container(key="footer_src"):
+        for line in SOURCES:
+            st.caption(line)  # 고정 문구라 escape 하지 않는다

@@ -23,18 +23,23 @@ style.inject()
 if backend_adapter.USING_FAKE:
     st.info("개발용 가짜 결과입니다. 숫자는 의미가 없습니다.")
 
-screens.render_map_picker()  # 주소 칸보다 먼저 그려야 클릭 결과를 칸에 채울 수 있다
-raw = screens.render_form()
+screens.render_header()
+
+outcome = st.session_state.get("outcome")
+collapsed = (outcome is not None and outcome.status == "ok"
+             and not st.session_state.get("edit_open", False))
+if collapsed:
+    screens.render_summary_bar(outcome)
+raw = screens.render_input_card(collapsed)  # 숨겨도 그려 두어 위젯 값이 남는다
 if raw is not None:
-    with st.spinner("분석 중입니다."):
+    with st.spinner("살펴보는 중이에요."):
         # apply_tier 이후 결과만 보관한다 (이전 전체 결과는 두지 않음).
         st.session_state["outcome"] = backend_adapter.analyze(raw, tier="member")
         screens.mark_analyzed()
-    before = st.session_state.get("map_center")
     if st.session_state["outcome"].status == "ok":
         screens.remember_location(st.session_state["outcome"])  # 좌표만, 지도 중심·마커용
-    if st.session_state.get("map_center") != before:
-        st.rerun()  # 지도가 본문 위쪽이라 새 좌표를 반영하려면 한 번 더 그린다
+        st.session_state["edit_open"] = False
+        st.rerun()  # 입력 카드를 접고 요약 줄을 보여 준다
 
 outcome = st.session_state.get("outcome")
 if outcome is not None:
@@ -43,4 +48,3 @@ if outcome is not None:
     else:
         screens.render_failure(outcome)
 screens.render_sources()
-

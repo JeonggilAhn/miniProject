@@ -126,6 +126,8 @@ class SpotHistory:
     operator_tenures: Optional[tuple] = None
     operator_short_share: Optional[float] = None
     floor_areas: Optional[tuple] = None
+    operator_years: Optional[tuple] = None
+    operator_sure: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -267,6 +269,8 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
             history = replace(history, operator_info="matched", n_operator_changes=4,
                               n_operator_changes_sure=2, operator_tenure_bin="1to3y",
                               operator_tenures=("ge3y", "lt1y", "1to3y", "lt1y"), operator_short_share=0.18,
+                              operator_years=(2005, 2012, 2013, 2015, 2016),
+                              operator_sure=(True, False, True, False),
                               operator_scope="floor" if history.level == "floor" else "spot")
         elif "미연결" in addr and history.level != "building" and history.has_open_business:
             history = replace(history, operator_info="unlinked")
