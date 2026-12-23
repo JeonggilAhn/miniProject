@@ -8,7 +8,8 @@ import pandas as pd
 QUARTERS = [20253, 20254, 20261, 20262]
 PERIOD = "2025Q3~2026Q2"
 MIN_STORES = 3
-MONTHS_PER_QUARTER = 3  # 당월_매출_금액은 분기 합(source_checks.md)
+MIN_MONTHLY_SALES = 1_000_000  # 점포당 월평균 추정 매출 하한(원). 미만이면 null
+MONTHS_PER_QUARTER = 3 # 당월_매출_금액은 분기 합(source_checks.md)
 # 서비스 업종 -> 상권 서비스_업종_코드_명 구성 칸
 SVC = {"한식": ["한식음식점"], "분식": ["분식전문점"], "경양식": ["양식음식점"], "일식": ["일식음식점"],
        "중국식": ["중식음식점"], "호프·치킨": ["호프-간이주점", "치킨전문점"], "카페": ["커피-음료"]}
@@ -63,6 +64,8 @@ def build_sales(sales: pd.DataFrame, stores: pd.DataFrame, dongs: dict, built_at
                 min_n = min(per_comp_min)
                 ok = complete and min_n >= MIN_STORES and sum_n > 0
             val = sum_s / sum_n / MONTHS_PER_QUARTER if ok else None
+            if val is not None and val < MIN_MONTHLY_SALES:
+                val = None  # 카드 표본이 점포 수에 비해 적은 칸(source_checks.md)
             rows.append({"dong_code": code, "dong_name": name, "industry": ind,
                          "monthly_sales_per_store": val, "min_stores": int(min_n),
                          "period": PERIOD, "built_at": built_at})

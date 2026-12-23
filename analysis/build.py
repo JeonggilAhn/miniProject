@@ -152,7 +152,7 @@ def main(root="."):
     print(f"sales_dong.parquet {len(sales):,}행 (현행 행정동 {len(dongs)} x 업종 {len(INDUSTRIES)}), 코드가 상권과 다른 현행 동 {diff}, "
           f"매핑 실패 {len(failed)}건 {failed}")
     ok = sales["monthly_sales_per_store"].notna()
-    print(f"  매출 있음 {int(ok.sum()):,} / null {int((~ok).sum()):,} (min_stores<3 또는 분기 누락)")
+    print(f"  매출 있음 {int(ok.sum()):,} / null {int((~ok).sum()):,} (min_stores<3, 분기 누락, 월 100만 원 미만)")
     print(sales[ok].groupby("industry")["monthly_sales_per_store"].median().div(1e4).round(0).to_dict(), "(동 중앙값, 만원)")
 
     # 8. 판정 검수 표본
