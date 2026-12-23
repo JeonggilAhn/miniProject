@@ -88,19 +88,19 @@ def rules(h, ind="카페"):
 
 def test_rule1():
     assert rules(H(n=2)) == [1]
-    assert rules(H(n=1)) == []
+    assert rules(H(n=1)) == [8]
 
 
 def test_rule2():
     assert rules(H(n=1, mean=10.0)) == [2]
-    assert rules(H(n=1, mean=40.0)) == []
+    assert rules(H(n=1, mean=40.0)) == [8]
     t = build_questions(H(n=1, mean=10.0), "카페")[0].text
     assert "(10.0개월)" in t and "(40.0개월)" in t
 
 
 def test_rule3():
     assert rules(H(n=1, entries=[E("카페")])) == [3]
-    assert rules(H(n=1, entries=[E("한식")])) == []
+    assert rules(H(n=1, entries=[E("한식")])) == [8]
 
 
 def test_rule4():
@@ -109,7 +109,7 @@ def test_rule4():
 
 def test_rule5_6():
     assert rules(H(level="floor", n=2)) == [7, 5]
-    assert rules(H(level="floor", n=1)) == [5]
+    assert rules(H(level="floor", n=1)) == [8, 5]
     assert rules(H(level="building", n=3)) == [7, 5]
     assert rules(H(level="building", n=0)) == [5]
     assert rules(H(level="none")) == [6]
@@ -118,3 +118,21 @@ def test_rule5_6():
 def test_max_four_in_order():
     qs = build_questions(H(n=3, mean=5.0, openb=True, entries=[E("카페")]), "카페")
     assert [q.rule for q in qs] == [1, 2, 3, 4]
+
+
+def test_default_question():
+    for level, unit in (("spot", "이 호실"), ("floor", "같은 층"), ("building", "같은 건물")):
+        qs = [q for q in build_questions(H(level=level, n=1), "카페") if q.rule == 8]
+        assert len(qs) == 1
+        assert qs[0].text.startswith(f"{unit}에서 업소 1곳이 문을 닫았습니다.")
+        assert "임대인·중개사에게 확인하세요." in qs[0].text
+
+
+def test_default_question_not_added():
+    assert 8 not in rules(H(n=2))
+    assert 8 not in rules(H(n=1, mean=10.0))
+    assert 8 not in rules(H(n=1, openb=True))
+    assert 8 not in rules(H(level="floor", n=2))
+    for level in ("spot", "floor", "building", "none"):
+        assert 8 not in rules(H(level=level, n=0))
+    assert rules(H(level="none", n=1)) == [6]

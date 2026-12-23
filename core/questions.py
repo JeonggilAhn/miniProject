@@ -36,6 +36,10 @@ def build_questions(h: SpotHistory, industry: Industry) -> tuple[Question, ...]:
         where = "같은 층" if h.level == "floor" else "같은 건물"
         out.append(Question(7, f"{where}에서 업소 {h.n_closed}곳이 문을 닫았습니다. 그 가운데 계약하려는 "
                                "호실에 있던 가게가 있는지, 있다면 왜 나갔는지 중개사에게 확인하세요."))
+    if not out and h.level in ("spot", "floor", "building") and h.n_closed >= 1:
+        unit = {"spot": "이 호실", "floor": "같은 층", "building": "같은 건물"}[h.level]
+        out.append(Question(8, f"{unit}에서 업소 {h.n_closed}곳이 문을 닫았습니다. "
+                               "문을 닫은 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요."))
     if h.level == "floor":
         out.append(Question(5, "같은 층에 여러 업소 기록이 있어 호실을 확정하지 못했습니다. "
                                "건축물대장과 계약서로 정확한 호실·면적을 확인하세요."))
