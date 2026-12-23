@@ -724,7 +724,7 @@ def render_timeline(result) -> None:
             with st.container(key=f"tlrow_{tone}_{i}"):
                 c1, c2, c3 = st.columns([1.3, 1.4, 2.0], vertical_alignment="center")
                 with c1:
-                    st.markdown(f"**{r['start']} ~ {r['end']}**" if r["start"] else f"**{r['end']}**")
+                    st.markdown(f"**{(r['start'] + ' ~ ' + r['end']).strip()}**" if r["start"] else f"**{r['end']}**")
                 with c2:
                     st.markdown(esc(r["industry"]))
                 with c3:
