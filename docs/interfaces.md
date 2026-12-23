@@ -117,6 +117,7 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 | `built_at` | str | ISO 시각 |
 
 `min_stores < 3`인 행은 `monthly_sales_per_store`를 null로 저장합니다.
+점포당 월평균 추정 매출이 100만 원 미만(`MIN_MONTHLY_SALES = 1_000_000`)인 행도 null로 저장합니다(12/23 결정: 카드 결제 표본이 점포 수에 비해 적은 칸으로 보고 "추정 매출 없음" 처리, 77칸 내외).
 
 ### 2.6 `manifest.json`
 ```json
@@ -293,12 +294,14 @@ class Sales:
 | `risk.grade`, `risk.divergence` | 보임 | 보임 |
 | `risk.factors` | None | 보임 |
 | `history`의 `level`, `n_closed`, `mean_months`, `baseline_months`, `since_year`, `has_open_business` | 보임 | 보임 |
-| `history.entries` | None | 보임 |
+| `history.entries`, `history.operator_sure`, `history.n_operator_changes_sure` | None | 보임 |
+| `history.n_operator_changes`, `operator_years`, `operator_tenures`, `operator_short_share`, `open_industry` | 보임(숫자 타일용) | 보임 |
 | `questions` | 첫 번째 1개 | 전부 |
 | `sales` | None | 보임 |
 
 - 숫자와 등급은 tier에 따라 바뀌지 않습니다. 보이는 범위만 바뀝니다.
-- 12/24에는 항등 버전(두 tier 모두 member처럼 반환)으로 연결하고, 12/28에 guest 가림을 넣습니다.
+- 12/23 `feat/sales-tier`에서 guest 가림을 화면까지 연결합니다(아래 3.7).
+- guest `render_report`: `history` 섹션은 요약 한 줄만, 질문은 1개, `sales` 섹션 없음.
 
 ### 3.6 `Report`
 ```python
@@ -316,6 +319,14 @@ class Report:
 `Section.lines`에는 문장만 넣습니다. 호실 이력 목록(`history.entries`), 요인 목록(`risk.factors`), 생존 곡선·폐업 시기 값, 등급 배지는 넣지 않고 화면이 `apply_tier` 이후의 `SiteResult`에서 직접 그립니다. 그래서 `history` 섹션은 요약 한 줄, `risk` 섹션은 등급 문장과 엇갈림 문장만 씁니다. MCP는 같은 `Report` 문장에 목록을 덧붙여 반환합니다(5절). 서울시 상권분석서비스 링크는 `https://golmok.seoul.go.kr`입니다.
 
 `demo_mode=True`면 주소를 "자치구 + 도로명, 층"까지만 쓰고 행정동명을 가립니다(매출 패널은 "○○구의 이 행정동").
+
+### 3.7 화면의 tier·시연 모드 (12/23)
+- 머리말 오른쪽 설정 버튼(`st.popover`, 아이콘 `:material/tune:`): "보기 전환(시연)" 회원/비회원(key `view_tier`, 기본 회원)과 "시연 모드" 스위치(key `demo_mode`, 기본 끔). 계정·저장 없음.
+- 값이 바뀌면 마지막 입력으로 `analyze(raw, tier, demo_mode)`를 다시 부릅니다(전체 결과는 보관하지 않는 규칙 유지).
+- 비회원 화면: 히어로(폐업률·10칸·등급 칩), 숫자 타일 3칸, 질문 1개는 보임. 운영자 타임라인·질문 2번째부터·더 알아보기·매출 패널은 빠지고 잠금 카드 하나("회원이면 볼 수 있어요" + 가려진 항목 이름)를 보여 줍니다. 숫자·등급은 회원과 같습니다.
+- 숫자 타일 2번째 칸이 폐업 목록(`entries`)에 기대는 경우(운영자 기간 정보 없음) 비회원은 "-"와 "회원 보기"로 표시합니다.
+- 시연 모드: 한 줄 요약 바도 "자치구 + 도로명 · 층"까지만(번지·행정동 없음). 리포트·노트는 `render_report(demo_mode=True)` 문장을 씁니다.
+- 매출 패널(회원만): 타임라인 다음, 더 알아보기 앞. `report`의 `sales` 섹션 문장을 그대로 쓰고, 큰 숫자는 `result.sales.monthly_sales_per_store`(만 원 단위 반올림). 상태가 `ok`가 아니면 섹션 문장만. 머리에 "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" 표시.
 
 ---
 
