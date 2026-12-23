@@ -5,7 +5,7 @@ CSS = """<style>
 .stApp, .stApp button, .stApp input { font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif; }
 .stApp { background: #FAF8F5; color: #1B2222; }
 .stApp p, .stApp label { font-size: 16px; }
-[data-testid="stMainBlockContainer"] { max-width: 880px; margin: 0 auto; padding-top: 2rem; padding-bottom: 3rem; }
+[data-testid="stMainBlockContainer"] { max-width: 880px; margin: 0 auto; padding-top: 4.5rem; padding-bottom: 3rem; }
 [data-testid="stHeader"] { background: transparent; }
 .stApp [data-testid="stBaseButton-primary"], .stApp [data-testid="stFormSubmitButton"] button[kind="primary"] {
   background: #005454; border-color: #005454; color: #FFFFFF; border-radius: 12px; }
@@ -14,9 +14,17 @@ CSS = """<style>
 
 .st-key-header p { margin: 0; }
 .st-key-header h4 { color: #005454; margin: 0; padding: 0; }
+.st-key-header [data-testid="stPopover"] button { padding: 2px 10px; min-height: 32px; font-size: 13px; border-radius: 10px; border-color: #E4E0D8; }
+.st-key-lock_card { border-style: dashed; background: #FDFCFA; }
+.st-key-lock_head p { font-size: 18px; font-weight: 700; color: #005454; margin: 0; }
+.st-key-lock_items p { font-size: 14px; color: #4A5252; margin: 4px 0 0; }
+.st-key-sales_head p { font-size: 20px; font-weight: 700; margin: 0; }
+.st-key-sales_tag p { font-size: 12px; font-weight: 700; color: #B85600; margin: 2px 0 0; }
+.st-key-sales_big p { font-size: 38px; font-weight: 800; color: #005454; line-height: 1.2; margin: 8px 0 0; }
+.st-key-sales_sub p { font-size: 13px; color: #4A5252; margin: 0; }
 
 .st-key-hero, .st-key-facts, .st-key-story, [class*="st-key-qcard_"],
-.st-key-summarybar, .st-key-inputcard, [class*="st-key-panel"] {
+.st-key-summarybar, .st-key-inputcard, [class*="st-key-panel"], .st-key-sales_card, .st-key-lock_card {
   background: #FFFFFF; border: 1px solid #E4E0D8; border-radius: 16px; padding: 22px 24px; box-shadow: none; }
 .st-key-summarybar { padding: 10px 16px; }
 .st-key-summarybar p { margin: 0; font-weight: 600; }
@@ -87,7 +95,10 @@ div[class*="st-key-tlrow_now"] [class*="st-key-tlb_"] p { color: #005454; font-w
 [class*="st-key-hero_"] [data-testid="stMarkdownContainer"], [class*="st-key-chip_"] [data-testid="stMarkdownContainer"],
 [class*="st-key-st_"] [data-testid="stMarkdownContainer"], .st-key-story_head [data-testid="stMarkdownContainer"],
 .st-key-story_sub [data-testid="stMarkdownContainer"], .st-key-check_head [data-testid="stMarkdownContainer"],
-.st-key-summarybar [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.st-key-summarybar [data-testid="stMarkdownContainer"], .st-key-lock_head [data-testid="stMarkdownContainer"],
+.st-key-lock_items [data-testid="stMarkdownContainer"], .st-key-sales_head [data-testid="stMarkdownContainer"],
+.st-key-sales_tag [data-testid="stMarkdownContainer"], .st-key-sales_big [data-testid="stMarkdownContainer"],
+.st-key-sales_sub [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 /* 아이콘 칸: 안쪽 상자까지 가운데로 */
 [class*="st-key-pc_"] > *, [class*="st-key-qicon_"] > * { width: auto !important; flex: 0 0 auto !important; }
 [class*="st-key-pc_"] p, [class*="st-key-qicon_"] p { display: flex; align-items: center; justify-content: center; }

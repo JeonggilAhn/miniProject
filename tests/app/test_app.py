@@ -54,7 +54,7 @@ def test_normal():
     assert "2017~2017" in t and "6개월 영업하고 문을 닫았어요" in t
     assert "평균 8.4개월 영업" in t and "3번 바뀜, 평균 8.4개월" in t
     assert "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
-    assert "매출" not in t
+    assert "동네 매출 참고(보조)" in t and "약 3,860만 원" in t  # 회원 기본: 매출 참고 패널
 
 
 def test_no_history():
@@ -230,7 +230,7 @@ def test_no_js_key_shows_guide():
 def test_first_screen_without_key_has_notice():
     at = AppTest.from_file("app/main.py", default_timeout=30).run()
     assert not at.exception and "주소를 직접 입력" in "\n".join(i.value for i in at.info)
-    assert len(at.toggle) == 0  # 지도를 쓸 수 없으면 토글 대신 안내만
+    assert [t.key for t in at.toggle] == ["demo_mode"]  # 지도 토글은 없고 시연 모드 스위치만
 
 
 def test_map_toggle_default_off_and_on(fake_map):
@@ -671,3 +671,133 @@ def test_fact_tiles():
     t2 = screens.fact_tiles(h2)
     assert t2[0][0] == "-" and t2[1][:3] == ("2곳", "1년 안에 닫은 가게", "폐업 3곳 중")
     assert t2[2] == ("3곳", "같은 층에서 문 닫은 가게", "평균 15.0개월 영업", False)
+
+
+# ---- 보기 전환(시연)·시연 모드·매출 패널 ----
+def _set_view(at, tier=None, demo=None):
+    if tier is not None:
+        at.segmented_control(key="view_tier").set_value(tier)
+    if demo is not None:
+        at.toggle(key="demo_mode").set_value(demo)
+    at.run()
+    assert not at.exception
+    return at
+
+
+def test_settings_defaults_and_labels():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert at.segmented_control(key="view_tier").value == "회원"
+    assert at.segmented_control(key="view_tier").label == "보기 전환(시연)"
+    assert at.toggle(key="demo_mode").value is False
+    t = _clean(at)
+    assert "로그인" not in t and "회원 전용" not in t
+
+
+def test_guest_hides_details_and_shows_lock_card():
+    at = _run("노원로 교체 영업중")
+    member = _clean(at)
+    _set_view(at, tier="비회원")
+    g = _clean(at)
+    assert at.session_state["outcome"].result.tier == "guest"
+    assert "이 자리를 거쳐 간 가게" not in g and "더 알아보기" not in g and "동네 매출 참고(보조)" not in g
+    assert "회원이면 볼 수 있어요" in g
+    for item in screens.LOCK_ITEMS:
+        assert item in g
+    assert len(at.get("vega_lite_chart")) == 0 and len(at.get("download_button")) == 0
+    assert "1가지" not in g and "계약 전에 꼭 물어볼 것" in g
+    assert "전체 질문은 회원 보기에서 볼 수 있어요" in g
+    assert "가게를 넘긴 기록이 4번 있어요" in g and "확실" not in g
+    assert "계약 전에 꼭 물어볼 것 3가지" in member
+    assert "로그인" not in g and "회원 전용" not in g
+    # 숫자·등급은 회원과 같다
+    for s in ("2,039곳", "28.0%", "참고 등급: 높음", "이 조건이면 10곳 중 3곳이 2년 안에"):
+        assert s in member and s in g
+    _set_view(at, tier="회원")  # 다시 회원
+    m2 = _clean(at)
+    assert "이 자리를 거쳐 간 가게" in m2 and "회원이면 볼 수 있어요" not in m2 and "동네 매출 참고(보조)" in m2
+
+
+def test_guest_tile_placeholder_when_entries_hidden():
+    at = _set_view(_run("노원로 1"), tier="비회원")
+    g = _clean(at)
+    assert "회원 보기" in g and "1년 안에 닫은 가게" in g
+    t = screens.fact_tiles(N(level="spot", operator_years=None, n_operator_changes=None, operator_tenures=None,
+                             entries=None, n_closed=3, mean_months=8.4))
+    assert t[1] == ("-", "1년 안에 닫은 가게", "회원 보기", False)
+
+
+def test_toggle_reanalyzes_with_last_input_only(monkeypatch):
+    calls = []
+    orig = backend_adapter.analyze
+
+    def spy(raw, tier="member", demo_mode=False):
+        calls.append((raw["address"], tier, demo_mode))
+        return orig(raw, tier=tier, demo_mode=demo_mode)
+
+    monkeypatch.setattr(backend_adapter, "analyze", spy)
+    at = _run("노원로 1")
+    assert calls == [("노원로 1", "member", False)]
+    _set_view(at, tier="비회원")
+    _set_view(at, demo=True)
+    assert calls[1:] == [("노원로 1", "guest", False), ("노원로 1", "guest", True)]
+    _set_view(at)  # 값이 같으면 다시 분석하지 않는다
+    assert len(calls) == 3
+    # 보관하는 것은 apply_tier 이후 결과 하나와 마지막 입력뿐
+    from app.fake_result import SiteResult
+    assert at.session_state["outcome"].result.tier == "guest"
+    assert at.session_state["last_raw"]["address"] == "노원로 1"
+    assert not any(isinstance(v, SiteResult) for v in at.session_state.filtered_state.values())
+
+
+def test_toggle_before_analysis_does_not_crash():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    _set_view(at, tier="비회원", demo=True)
+    assert "outcome" not in at.session_state
+    at = _run("노원로 1", at=at)  # 설정이 이미 비회원·시연이면 그대로 분석
+    assert at.session_state["outcome"].result.tier == "guest"
+
+
+def test_demo_mode_summary_has_no_lot_number():
+    at = _run("서울특별시 노원구 가상로 123-4 가상1동")
+    _set_view(at, demo=True)
+    t = _clean(at)
+    assert "노원구 가상로 · 1층 · 30㎡ · 호프·치킨 · 가맹 아님" in t
+    assert "123-4" not in t and "가상1동" not in t
+    at.session_state["addr_input"] = "다른 주소 9-9"
+    at.run()
+    w = [x.value for x in at.warning if "주소가 바뀌었습니다" in x.value]
+    assert w and "이전 주소의 결과" in w[0] and "123-4" not in w[0]
+
+
+def test_demo_mode_sales_sentence_uses_gu():
+    at = _set_view(_run("노원로 1"), demo=True)
+    t = _clean(at)
+    assert "노원구의 이 행정동" in t and "가상1동" not in t
+    t2 = _clean(_set_view(at, demo=False))
+    assert "가상1동의 호프·치킨 점포당" in t2
+
+
+def test_sales_panel_ok_and_none():
+    t = _clean(_run("노원로 1"))
+    assert "동네 매출 참고(보조)" in t and "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" in t
+    assert "약 3,860만 원" in t and "점포당 월평균 · 2025Q3~2026Q2" in t
+    assert "추정이며 수익이 아닙니다" in t
+    t = _clean(_run("노원로 매출없음"))
+    assert "동네 매출 참고(보조)" in t and "매출 참고 자료가 없습니다" in t and "만 원" not in t
+    # 부분 실패(sales None)는 기존 안내만
+    t = _clean(_run("노원로 부분실패"))
+    assert "동네 매출 참고(보조)" not in t and "매출 참고를 불러오지 못했습니다" in t
+
+
+def test_sales_big_number_rounding():
+    assert screens.sales_big(N(status="ok", monthly_sales_per_store=38_600_000.0)) == "약 3,860만 원"
+    assert screens.sales_big(N(status="ok", monthly_sales_per_store=12_345_000.0)) == "약 1,235만 원"
+    assert screens.sales_big(N(status="no_sales", monthly_sales_per_store=None)) is None
+    assert screens.sales_big(N(status="ok", monthly_sales_per_store=None)) is None
+
+
+def test_sales_card_css_and_margin_rule():
+    from app import style
+    for k in ("sales_card", "lock_card", "sales_big", "lock_head"):
+        assert f"st-key-{k}" in style.CSS
+    assert ".st-key-sales_big [data-testid=\"stMarkdownContainer\"]" in style.CSS

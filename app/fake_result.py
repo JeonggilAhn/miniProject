@@ -3,6 +3,7 @@
 interfaces.md 3절의 필드를 그대로 따르는 합성 값이다. 상호·실주소 없음.
 주소 입력에 포함된 키워드로 시나리오를 고른다.
   (없음) 정상 / "이력없음" 호실 이력 없음 / "부분실패" 모델·매출 실패
+  "매출없음" 매출 참고 없음(no_sales) / 비회원·시연 모드는 apply_tier·render_report 가 반영
   "못찾음" 주소 못 찾음 / "서울밖" 서울 밖 / "빌드안함" ArtifactError
 """
 from __future__ import annotations
@@ -289,11 +290,28 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
     if "부분실패" in addr:
         risk = None
         errors = ("model_load_failed", "sales_unmapped")
-    return SiteResult(query, loc, cohort, risk, history, questions, None, errors, "member")
+    if "매출없음" in addr:
+        sales = Sales("no_sales", None, None, None)
+    else:
+        sales = Sales("ok", loc.dong_name, 38_600_000.0, "2025Q3~2026Q2")
+    if errors:
+        sales = None
+    return SiteResult(query, loc, cohort, risk, history, questions, sales, errors, "member")
 
 
 def apply_tier(result: SiteResult, tier: str) -> SiteResult:
-    return replace(result, tier=tier)
+    """member 는 그대로, guest 는 3.5 표대로 가린다 (숫자·등급은 그대로)."""
+    if tier != "guest":
+        return replace(result, tier=tier)
+    c, r, h = result.cohort, result.risk, result.history
+    if c is not None:
+        c = replace(c, survival=None, timing=None, by_area=None)
+    if r is not None:
+        r = replace(r, factors=None)
+    if h is not None:
+        h = replace(h, entries=None, operator_sure=None, n_operator_changes_sure=None)
+    qs = result.questions[:1] if result.questions else result.questions
+    return replace(result, cohort=c, risk=r, history=h, questions=qs, sales=None, tier="guest")
 
 
 _GRADE = {"low": "낮음", "mid": "보통", "high": "높음"}
@@ -325,6 +343,15 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         secs.append(Section("history", "이 호실의 이력", lines))
     if result.questions:
         secs.append(Section("questions", "계약 전 확인 질문", tuple(q.text for q in result.questions)))
+    s = result.sales
+    if s is not None:
+        if s.status == "ok":
+            where = f"{result.location.gu}의 이 행정동" if demo_mode else f"{s.dong_name}"
+            secs.append(Section("sales", "동네 매출 참고", (
+                f"{where}의 {result.query.industry} 점포당 월평균 매출은 약 {round(s.monthly_sales_per_store / 1e4):,}만 원입니다 "
+                f"({s.period} 평균, 영업 중 점포 기준, 추정이며 수익이 아닙니다).",)))
+        else:
+            secs.append(Section("sales", "동네 매출 참고", ("이 행정동·업종의 매출 참고 자료가 없습니다 (추정, 수익 아님).",)))
     secs.append(Section("links", "더 보기", ("동네 인구·임대시세는 서울시 상권분석서비스에서 확인하세요.",)))
     secs.append(Section("notice", "안내", ("과거 통계이며 자리의 가치를 평가하지 않습니다.",)))
     return Report(tuple(secs), downloadable=result.tier == "member")

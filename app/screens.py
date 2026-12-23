@@ -232,10 +232,29 @@ def _map_usable() -> bool:
     return bool(backend_adapter.MAP_AVAILABLE and backend_adapter.get_map_js_key())
 
 
-def render_header() -> None:
+TIER_LABELS = {"회원": "member", "비회원": "guest"}
+
+
+def render_header() -> tuple[str, bool]:
+    """머리말 + 오른쪽 설정 버튼. (tier, demo_mode)를 돌려준다. 계정·저장 없음."""
     with st.container(key="header"):
-        st.markdown("#### :material/home: 이 자리, 괜찮을까?")
-        st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 살펴봐요")
+        left, right = st.columns([6, 1.2], vertical_alignment="center")
+        with left:
+            st.markdown("#### :material/home: 이 자리, 괜찮을까?")
+            st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 살펴봐요")
+        with right:
+            with st.popover("설정", icon=":material/tune:", width="stretch", key="settings_pop"):
+                st.segmented_control("보기 전환(시연)", tuple(TIER_LABELS), selection_mode="single",
+                                     default="회원", key="view_tier")
+                st.toggle("시연 모드", key="demo_mode", value=False,
+                          help="주소를 자치구·층까지만 보여 줘요.")
+    return current_view()
+
+
+def current_view() -> tuple[str, bool]:
+    """설정 위젯의 현재 값 -> (tier, demo_mode). 선택을 해제했으면 회원으로 본다."""
+    tier = TIER_LABELS.get(st.session_state.get("view_tier"), "member")
+    return tier, bool(st.session_state.get("demo_mode", False))
 
 
 def edit_conditions() -> None:
@@ -247,7 +266,7 @@ def render_summary_bar(outcome) -> None:
     with st.container(key="summarybar"):
         text, btn = st.columns([6, 1.3], vertical_alignment="center")
         with text:
-            st.markdown(":material/location_on: " + esc(_input_summary(outcome.result)))
+            st.markdown(":material/location_on: " + esc(_input_summary(outcome.result, _demo())))
         with btn:
             st.button("조건 바꾸기", key="edit_btn", on_click=edit_conditions, width="stretch")
 
@@ -347,6 +366,14 @@ def mark_analyzed() -> None:
     st.session_state["last_cond"] = st.session_state.get("form_cond", "")
 
 
+def _demo() -> bool:
+    return bool(st.session_state.get("demo_mode", False))
+
+
+def _guest(result) -> bool:
+    return getattr(result, "tier", "member") == "guest"
+
+
 def stale_message(outcome) -> str | None:
     """폼 값이 마지막 분석과 다르면 경고 문구, 같으면 None."""
     if "last_addr" not in st.session_state:
@@ -354,9 +381,11 @@ def stale_message(outcome) -> str | None:
     prev = getattr(getattr(getattr(outcome, "result", None), "query", None), "address", None)
     prev = st.session_state["last_addr"] if prev is None else prev
     if st.session_state.get("form_addr", "") != st.session_state["last_addr"]:
-        return f"주소가 바뀌었습니다. 아래는 이전 주소({esc(prev)})의 결과입니다. 분석을 다시 눌러 주세요."
+        who = "이전 주소" if _demo() else f"이전 주소({esc(prev)})"
+        return f"주소가 바뀌었습니다. 아래는 {who}의 결과입니다. 분석을 다시 눌러 주세요."
     if st.session_state.get("form_cond", "") != st.session_state.get("last_cond", ""):
-        return f"입력 조건이 바뀌었습니다. 아래는 이전 입력({esc(prev)})의 결과입니다. 분석을 다시 눌러 주세요."
+        who = "이전 입력" if _demo() else f"이전 입력({esc(prev)})"
+        return f"입력 조건이 바뀌었습니다. 아래는 {who}의 결과입니다. 분석을 다시 눌러 주세요."
     return None
 
 
@@ -421,7 +450,8 @@ def render_pictogram(rate: float) -> None:
                 st.markdown(":material/storefront:")
 
 
-def _input_summary(result) -> str:
+def _input_summary(result, demo: bool = False) -> str:
+    """'자치구 도로명 · 층 · 면적 · 업종 · 가맹'. 번지·행정동은 쓰지 않는다 (demo 여부와 같음, 시연 때 더 줄이지 않는다)."""
     q, loc = result.query, result.location
     parts = []
     gu = getattr(loc, "gu", None)
@@ -447,6 +477,7 @@ def _where(c) -> str:
 
 def render_hero(result) -> None:
     c, r = result.cohort, result.risk
+    chip_tail = "" if _guest(result) else DIVERGENCE_CHIP
     with st.container(key="hero"):
         with st.container(key="hero_eyebrow"):
             st.markdown("비슷한 가게들의 2년 기록")
@@ -478,7 +509,8 @@ def render_hero(result) -> None:
         if r is not None:
             diverged = r.divergence is not None and bool(r.divergence.sentence)
             with st.container(key="chip_div" if diverged else "chip_ok"):
-                st.markdown(f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}" + (DIVERGENCE_CHIP if diverged else ""))
+                st.markdown(f"참고 등급: {GRADE_LABEL.get(r.grade, '?')}"
+                            + ((" · 실측과 다름" if _guest(result) else chip_tail) if diverged else ""))
 
 
 def factor_summary(risk, franchise: bool) -> str | None:
@@ -572,9 +604,12 @@ def fact_tiles(h) -> list[tuple[str, str, str, bool]]:
         sub = f"지난 {len(tenures)}명 중" + (f" · 서울 평균 {share * 100:.0f}%" if share is not None else "")
         t2 = (f"{k}명", "1년 안에 넘긴 운영자", sub, k > 0)
     else:
-        entries = getattr(h, "entries", None) or ()
-        k = sum(1 for e in entries if e.months < 12)
-        t2 = (f"{k}곳", "1년 안에 닫은 가게", f"폐업 {len(entries)}곳 중" if entries else "폐업 기록 없음", k > 0)
+        entries = getattr(h, "entries", None)
+        if entries is None:  # 비회원: 폐업 목록이 가려져 센 값이 없다
+            t2 = ("-", "1년 안에 닫은 가게", "회원 보기", False)
+        else:
+            k = sum(1 for e in entries if e.months < 12)
+            t2 = (f"{k}곳", "1년 안에 닫은 가게", f"폐업 {len(entries)}곳 중" if entries else "폐업 기록 없음", k > 0)
     mean = getattr(h, "mean_months", None)
     t3 = (f"{h.n_closed}곳", f"{CLOSED_PREFIX.get(h.level, '')}문 닫은 가게".strip(),
           f"평균 {mean:.1f}개월 영업" if (h.n_closed and mean is not None) else "", False)
@@ -643,13 +678,14 @@ CHECK_ITEMS = ("권리금 금액·포함 항목", "시설 인수 목록", "비�
 CHECK_TRIGGER = "권리금"
 
 
-def render_questions(report, secs) -> None:
+def render_questions(report, secs, guest: bool = False) -> None:
     sec = secs.get("questions")
     if sec is None:
         return
     with st.container(key="check_head"):
-        st.markdown(f"계약 전에 꼭 물어볼 것 {len(sec.lines)}가지")
-    st.caption("중개사나 임대인에게 그대로 물어보세요.")
+        st.markdown("계약 전에 꼭 물어볼 것" if guest else f"계약 전에 꼭 물어볼 것 {len(sec.lines)}가지")
+    st.caption("중개사나 임대인에게 그대로 물어보세요."
+               + (" 전체 질문은 회원 보기에서 볼 수 있어요." if guest else ""))
     shown = False
     for i, line in enumerate(sec.lines, 1):
         with st.container(key=f"qcard_{i}"):
@@ -663,8 +699,9 @@ def render_questions(report, secs) -> None:
                     shown = True
                     for j, item in enumerate(CHECK_ITEMS):
                         st.checkbox(item, key=f"chk_{j}")
-    st.download_button("노트 내려받기", data=note_markdown(report), file_name="site_note.md",
-                       mime="text/markdown", key="dl_note")
+    if getattr(report, "downloadable", True):
+        st.download_button("노트 내려받기", data=note_markdown(report), file_name="site_note.md",
+                           mime="text/markdown", key="dl_note")
 
 
 def by_area_chart(rows) -> alt.LayerChart:
@@ -837,6 +874,53 @@ def render_timeline(result) -> None:
             st.caption("이 건물에 영업 중인 업소가 있지만 층·호실을 확정하지 못해 운영자 이력은 표시하지 않아요.")
 
 
+SALES_TAG = "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님"
+LOCK_TITLE = "회원이면 볼 수 있어요"
+LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실측·생존 곡선", "동네 매출 참고")
+
+
+def sales_big(sales) -> str | None:
+    """'약 3,860만 원'. 값이 없으면 None."""
+    v = getattr(sales, "monthly_sales_per_store", None)
+    if getattr(sales, "status", None) != "ok" or not isinstance(v, (int, float)) or isinstance(v, bool)             or not math.isfinite(v):
+        return None
+    return f"약 {_round_half_up(v / 1e4):,}만 원"
+
+
+def render_sales(result, secs) -> None:
+    """매출 참고(회원만). 큰 숫자는 상태 ok일 때만, 아니면 report 문장만."""
+    sales = result.sales
+    sec = secs.get("sales")
+    if sales is None and sec is None:
+        return  # 부분 실패는 위쪽 경고가 맡는다
+    with st.container(key="sales_card"):
+        with st.container(key="sales_head"):
+            st.markdown("동네 매출 참고(보조)")
+        with st.container(key="sales_tag"):
+            st.markdown(SALES_TAG)
+        big = sales_big(sales) if sales is not None else None
+        if big:
+            with st.container(key="sales_big"):
+                st.markdown(esc(big))
+            period = getattr(sales, "period", None)
+            with st.container(key="sales_sub"):
+                st.markdown("점포당 월평균" + (f" · {esc(period)}" if period else ""))
+        if sec is not None:
+            for line in sec.lines:
+                st.caption(esc(line))
+        elif not big:
+            st.caption("이 동네·업종의 매출 참고 값이 없어요.")
+
+
+def render_lock() -> None:
+    """비회원에게 가려진 항목 이름만 알려 주는 카드 하나."""
+    with st.container(key="lock_card"):
+        with st.container(key="lock_head"):
+            st.markdown(f":material/lock: {LOCK_TITLE}")
+        with st.container(key="lock_items"):
+            st.markdown(" · ".join(LOCK_ITEMS))
+
+
 def render_more(result, secs) -> None:
     """접힌 '더 알아보기': 차트·실측 문장·이력 상세·등급 근거·서울시 링크."""
     c, r = result.cohort, result.risk
@@ -887,9 +971,13 @@ def render_result(outcome) -> None:
     render_hero(result)
     render_facts(result)
     render_area_notice(result)
-    render_questions(report, secs)
-    render_timeline(result)
-    render_more(result, secs)
+    render_questions(report, secs, _guest(result))
+    if _guest(result):
+        render_lock()
+    else:
+        render_timeline(result)
+        render_sales(result, secs)
+        render_more(result, secs)
 
     with st.container(key="footer"):
         if "notice" in secs:

@@ -23,7 +23,16 @@ style.inject()
 if backend_adapter.USING_FAKE:
     st.info("개발용 가짜 결과입니다. 숫자는 의미가 없습니다.")
 
-screens.render_header()
+tier, demo = screens.render_header()
+
+# 보기 전환·시연 모드가 바뀌면 마지막 입력(raw)만으로 다시 분석한다. 전체 결과는 보관하지 않는다.
+if st.session_state.get("applied_view") not in (None, (tier, demo)):
+    last_raw = st.session_state.get("last_raw")
+    prev = st.session_state.get("outcome")
+    if last_raw is not None and prev is not None and prev.status == "ok":
+        with st.spinner("보기를 바꾸는 중이에요."):
+            st.session_state["outcome"] = backend_adapter.analyze(last_raw, tier=tier, demo_mode=demo)
+st.session_state["applied_view"] = (tier, demo)
 
 outcome = st.session_state.get("outcome")
 collapsed = (outcome is not None and outcome.status == "ok"
@@ -33,8 +42,9 @@ if collapsed:
 raw = screens.render_input_card(collapsed)  # 숨겨도 그려 두어 위젯 값이 남는다
 if raw is not None:
     with st.spinner("살펴보는 중이에요."):
-        # apply_tier 이후 결과만 보관한다 (이전 전체 결과는 두지 않음).
-        st.session_state["outcome"] = backend_adapter.analyze(raw, tier="member")
+        # apply_tier 이후 결과만 보관한다 (이전 전체 결과는 두지 않음). 마지막 입력 raw만 따로 둔다.
+        st.session_state["last_raw"] = raw
+        st.session_state["outcome"] = backend_adapter.analyze(raw, tier=tier, demo_mode=demo)
         screens.mark_analyzed()
     if st.session_state["outcome"].status == "ok":
         screens.remember_location(st.session_state["outcome"])  # 좌표만, 지도 중심·마커용
