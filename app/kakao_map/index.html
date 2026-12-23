@@ -169,6 +169,7 @@
   }
 
   window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) { return; }
     var d = event.data;
     if (d && d.type === "streamlit:render") { onRender(d.args); }
   });

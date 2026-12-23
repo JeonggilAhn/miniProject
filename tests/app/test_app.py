@@ -801,3 +801,9 @@ def test_sales_card_css_and_margin_rule():
     for k in ("sales_card", "lock_card", "sales_big", "lock_head"):
         assert f"st-key-{k}" in style.CSS
     assert ".st-key-sales_big [data-testid=\"stMarkdownContainer\"]" in style.CSS
+
+
+def test_year_text_demo_uses_order():
+    rows = [{"kind": "operator", "start": "1997", "end": "2003"}, {"kind": "now", "start": "2019", "end": "지금"}]
+    assert [screens.year_text(r, True, i + 1) for i, r in enumerate(rows)] == ["1번째", "지금"]
+    assert screens.year_text(rows[1]) == "2019~지금"

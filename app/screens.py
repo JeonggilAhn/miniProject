@@ -829,14 +829,19 @@ def history_rows(h) -> list[dict]:
     return rows
 
 
-def year_text(r: dict) -> str:
-    """'1997~2003', '2019~지금', '지금'."""
+def year_text(r: dict, demo: bool = False, order: int = 0) -> str:
+    """'1997~2003', '2019~지금', '지금'. demo: 연도 대신 순서('1번째', '지금') — 청중이 가게를 특정하지 못하게."""
+    if demo:
+        return "지금" if r["kind"] == "now" else f"{order}번째"
     if not r["start"]:
         return r["end"]
     return f"{r['start']}~{r['end']}"
 
 
-def render_timeline(result) -> None:
+TIMELINE_DISCLAIMER = "지금 운영자를 평가하는 정보가 아니에요. 공공데이터를 연결한 결과라 실제와 다를 수 있어요."
+
+
+def render_timeline(result, demo: bool = False) -> None:
     h = result.history
     if h is None or h.level == "none":
         return
@@ -859,7 +864,7 @@ def render_timeline(result) -> None:
                     c1, c2, c3 = st.columns([1.2, 3.6, 2.2], vertical_alignment="center")
                     with c1:
                         with st.container(key=f"tly_{i}"):
-                            st.markdown(esc(year_text(r)))
+                            st.markdown(esc(year_text(r, demo, i + 1)))
                     with c2:
                         with st.container(key=f"tls_{i}"):
                             st.markdown(esc(r["sentence"]))
@@ -868,6 +873,8 @@ def render_timeline(result) -> None:
                             st.markdown(esc(r["badge"]))
         if summary:
             st.caption(SHORT_CAVEAT)
+        if rows:
+            st.caption(TIMELINE_DISCLAIMER)
         if getattr(h, "n_operator_changes", None):
             st.caption("업종·운영자 교체를 읽는 법은 아래 '더 알아보기'에 있어요.")
         if building_note:
@@ -975,7 +982,7 @@ def render_result(outcome) -> None:
     if _guest(result):
         render_lock()
     else:
-        render_timeline(result)
+        render_timeline(result, _demo())
         render_sales(result, secs)
         render_more(result, secs)
 

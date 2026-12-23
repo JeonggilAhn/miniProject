@@ -153,3 +153,37 @@ def test_no_fallback_for_definitive_errors(tmp_path, monkeypatch, code):
     with pytest.raises(GeocodeError) as e:
         geo_mod.geocode(ADDR)
     assert e.value.code == code
+
+
+def test_input_file_keeps_address_off_command_line(env, capsys, tmp_path):
+    f = tmp_path / "in.json"
+    f.write_text(json.dumps({"address": ADDR + " $(whoami) `id`", "floor": 1, "area": 30,
+                             "industry": "호프·치킨", "franchise": False}), encoding="utf-8")
+    code, out, _ = run_cli(["report", "--input-file", str(f), "--json"], capsys)
+    assert code == 0 and "sections" in json.loads(out)
+
+
+def test_input_file_errors_exit_2(env, capsys, tmp_path):
+    code, out, _ = run_cli(["report", "--input-file", str(tmp_path / "none.json"), "--json"], capsys)
+    assert code == 2 and json.loads(out)["error"]["code"] == "input_file_error"
+    bad = tmp_path / "bad.json"
+    bad.write_text("[1, 2]", encoding="utf-8")
+    code, out, _ = run_cli(["report", "--input-file", str(bad), "--json"], capsys)
+    assert code == 2
+    code, out, _ = run_cli(["report", "--industry", "카페", "--json"], capsys)
+    assert code == 2 and json.loads(out)["error"]["field"] == "address"
+
+
+def test_history_demo_drops_years(env, capsys):
+    argv = ["history", "--address", ADDR, "--floor", "1", "--area", "30", "--json"]
+    code, out, _ = run_cli([*argv, "--demo"], capsys)
+    data = json.loads(out)
+    assert code == 0 and data["operator_years"] is None and data["since_year"] is None
+    assert all(e["open_year"] is None and isinstance(e["months"], int) for e in data["entries"])
+
+
+def test_demo_cache_rejects_bad_values(tmp_path, monkeypatch):
+    assert demo_cache._valid({"gu": "노원구", "lat": 37.65, "lng": 127.07})
+    assert not demo_cache._valid({"gu": "부산진구x", "lat": 37.65, "lng": 127.07})
+    assert not demo_cache._valid({"gu": "노원구", "lat": 35.1, "lng": 129.0})
+    assert not demo_cache._valid({"gu": "노원구", "road_key": 5})

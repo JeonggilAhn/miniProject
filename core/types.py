@@ -113,7 +113,7 @@ class SpotHistory:
     since_year: int | None
     has_open_business: bool
     entries: tuple[HistoryEntry, ...] | None
-    # 기획서 3.2 판정 5. 날짜·시작 연도·상호·인허가번호는 어떤 필드에도 넣지 않는다.
+    # 기획서 3.2 판정 5. 월일·상호·인허가번호는 어떤 필드에도 넣지 않는다. 운영자 연도는 operator_years(12/23 결정).
     operator_info: str = "none"              # "matched" | "unlinked" | "none" | "ambiguous" | "hidden"
     n_operator_changes: int | None = None
     n_operator_changes_sure: int | None = None

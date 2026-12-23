@@ -20,14 +20,15 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("report", "history"):
         s = sub.add_parser(name)
-        s.add_argument("--address", required=True)
-        s.add_argument("--floor", type=float, required=True, help="지상 1, 지하 -1")
-        s.add_argument("--area", type=float, required=True, help="전용면적 ㎡")
+        s.add_argument("--input-file", help="입력 JSON 파일(- 이면 stdin). 셸 인자 대신 쓴다 (skill 기본)")
+        s.add_argument("--address")
+        s.add_argument("--floor", type=float, help="지상 1, 지하 -1")
+        s.add_argument("--area", type=float, help="전용면적 ㎡")
         s.add_argument("--json", action="store_true")
+        s.add_argument("--demo", action="store_true")
         if name == "report":
-            s.add_argument("--industry", required=True, help="/".join(INDUSTRIES))
+            s.add_argument("--industry", help="/".join(INDUSTRIES))
             s.add_argument("--franchise", action="store_true")
-            s.add_argument("--demo", action="store_true")
             s.add_argument("--tier", default="member", choices=("member", "guest"))
         else:
             s.add_argument("--industry", default="한식")
@@ -46,22 +47,50 @@ def _fail(code: str, kind: str, exit_code: int, as_json: bool, field: str | None
     return exit_code
 
 
-def _history_dict(h: SpotHistory) -> dict:
+def _history_dict(h: SpotHistory, demo: bool = False) -> dict:
+    """demo=True: years are dropped (order only), so an audience cannot pin down the shop (12/23 security review)."""
     entries = None
     if h.entries is not None:
-        entries = [{"industry": e.industry, "open_year": int(e.open_ym[:4]) if e.open_ym else None,
-                    "months": e.months} for e in h.entries]
+        entries = [{"industry": e.industry,
+                    "open_year": None if demo or not e.open_ym else int(e.open_ym[:4]),
+                    "months": round(e.months)} for e in h.entries]
+    years = list(h.operator_years) if h.operator_years else None
     return {
         "level": h.level, "n_closed": h.n_closed,
         "mean_months": h.mean_months, "baseline_months": h.baseline_months,
-        "since_year": h.since_year, "has_open_business": h.has_open_business,
+        "since_year": None if demo else h.since_year, "has_open_business": h.has_open_business,
         "n_operator_changes": h.n_operator_changes,
-        "operator_years": list(h.operator_years) if h.operator_years else None,
+        "n_operators": len(years) if years else None,
+        "operator_years": None if demo else years,
         "entries": entries,
     }
 
 
+_INPUT_KEYS = ("address", "floor", "area", "industry", "franchise", "demo", "tier")
+
+
+def _merge_input_file(args) -> None:
+    """Read --input-file JSON (or stdin for '-') into args. Unknown keys are ignored; values still go
+    through validate_input. Keeps the address out of the shell command line (12/23 security review M1)."""
+    if not args.input_file:
+        return
+    if args.input_file == "-":
+        text = sys.stdin.read()
+    else:
+        from pathlib import Path
+        text = Path(args.input_file).read_text(encoding="utf-8")
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise InputError("bad_input_file", "input_file")
+    for k in _INPUT_KEYS:
+        if k in data and hasattr(args, k):
+            setattr(args, k, data[k])
+
+
 def _execute(args) -> SiteResult:
+    for name in ("address", "floor", "area", "industry"):
+        if getattr(args, name, None) in (None, ""):
+            raise InputError("missing", name)
     raw = {"address": args.address, "floor": args.floor, "area": args.area,
            "industry": args.industry, "franchise": bool(args.franchise), "tier": "member"}
     query = validate_input(raw)
@@ -77,14 +106,15 @@ def main(argv: list[str] | None = None) -> int:
             pass
     args = _parser().parse_args(argv)  # argparse errors exit with 2
     as_json = bool(args.json)
-    load_runtime_keys()
     try:
+        load_runtime_keys()
+        _merge_input_file(args)
         result = _execute(args)
         if args.cmd == "history":
             if result.history is None:
                 return _fail("history_failed", "artifact", 4, as_json)
             h = apply_tier(result, "member").history
-            data = _history_dict(h)
+            data = _history_dict(h, demo=bool(args.demo))
             if as_json:
                 print(json.dumps(data, ensure_ascii=False))
             else:
@@ -93,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
                     if k != "entries":
                         print(f"- {k}: {v}")
                 for e in data["entries"] or []:
-                    print(f"- 폐업 업소: {e['industry']}, {e['open_year']}년 개업, {e['months']:.1f}개월")
+                    when = f"{e['open_year']}년 개업, " if e["open_year"] else ""
+                    print(f"- 폐업 업소: {e['industry']}, {when}{e['months']}개월")
             return 0
         shown = apply_tier(result, args.tier)
         report = render_report(shown, demo_mode=bool(args.demo))
@@ -116,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(exc.code, "geocode", 3, as_json)
     except ArtifactError:
         return _fail("artifact_error", "artifact", 4, as_json)
+    except (OSError, ValueError):
+        return _fail("input_file_error", "input", 2, as_json, "input_file")
     except Exception as exc:
         return _fail(type(exc).__name__, "internal", 4, as_json)
 
