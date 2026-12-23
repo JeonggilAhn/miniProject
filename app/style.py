@@ -79,6 +79,21 @@ div[class*="st-key-tlrow_now"] [class*="st-key-tlb_"] p { color: #005454; font-w
 
 .st-key-footer, .st-key-footer_src { text-align: center; }
 .st-key-footer p, .st-key-footer_src p { font-size: 12px; color: #4A5252; text-align: center; }
+/* Streamlit 기본 stMarkdownContainer margin-bottom:-16px 은 p margin 을 0 으로 둔 곳에서 상자를 16px 줄여 정렬을 깨뜨린다 */
+[class*="st-key-tly_"] [data-testid="stMarkdownContainer"], [class*="st-key-tls_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-tlb_"] [data-testid="stMarkdownContainer"], [class*="st-key-pc_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-qicon_"] [data-testid="stMarkdownContainer"], [class*="st-key-tileval_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-tilelbl_"] [data-testid="stMarkdownContainer"], [class*="st-key-tilesub_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-hero_"] [data-testid="stMarkdownContainer"], [class*="st-key-chip_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-st_"] [data-testid="stMarkdownContainer"], .st-key-story_head [data-testid="stMarkdownContainer"],
+.st-key-story_sub [data-testid="stMarkdownContainer"], .st-key-check_head [data-testid="stMarkdownContainer"],
+.st-key-summarybar [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+/* 아이콘 칸: 안쪽 상자까지 가운데로 */
+[class*="st-key-pc_"] > *, [class*="st-key-qicon_"] > * { width: auto !important; flex: 0 0 auto !important; }
+[class*="st-key-pc_"] p, [class*="st-key-qicon_"] p { display: flex; align-items: center; justify-content: center; }
+[class*="st-key-pc_"] span[role="img"], [class*="st-key-qicon_"] span[role="img"] { display: block; line-height: 1; }
+[class*="st-key-qicon_"] { display: flex !important; align-items: center !important; justify-content: center !important; padding: 0 !important; }
+[class*="st-key-qicon_"] span[role="img"] { font-size: 20px !important; }
 </style>"""
 
 
