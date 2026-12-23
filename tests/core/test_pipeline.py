@@ -85,6 +85,51 @@ def test_report_member_vs_guest_and_demo(art_env):
     assert "노원구 상계로, 1층" in demo
 
 
+def test_guest_hidden_fields_exact(art_env):
+    from dataclasses import replace
+    full = run(Q, LOC)
+    full = replace(full, history=replace(full.history, operator_sure=(True, False), n_operator_changes_sure=1,
+                                         operator_years=(2010, 2015, 2020), n_operator_changes=2))
+    g = apply_tier(full, "guest")
+
+    def none_fields(obj):
+        return {f.name for f in fields(obj) if getattr(obj, f.name) is None}
+
+    for name in ("cohort", "risk", "history"):
+        newly = none_fields(getattr(g, name)) - none_fields(getattr(full, name))
+        expect = {"cohort": {"survival", "timing", "by_area"}, "risk": {"factors"},
+                  "history": {"entries", "operator_sure", "n_operator_changes_sure"}}[name]
+        # only fields that were populated in full can become newly hidden
+        assert newly <= expect
+        for f in expect:
+            assert getattr(g, name).__dict__[f] is None
+    assert full.history.operator_sure is not None
+    for f in ("n_operator_changes", "operator_years", "operator_tenures",
+              "operator_short_share", "open_industry"):
+        assert getattr(g.history, f) == getattr(full.history, f)
+    assert (g.cohort.rate_2y, g.risk.grade) == (full.cohort.rate_2y, full.risk.grade)
+    assert g.sales is None and len(g.questions) == 1
+
+
+def test_guest_report_minimal(art_env):
+    full = run(Q, LOC)
+    g = render_report(apply_tier(full, "guest"))
+    keys = [s.key for s in g.sections]
+    assert "sales" not in keys
+    assert len(next(s for s in g.sections if s.key == "questions").lines) == 1
+    assert len(next(s for s in g.sections if s.key == "history").lines) == 1
+    assert not g.downloadable
+
+
+def test_demo_address_no_lot_or_dong(art_env):
+    full = run(Q, LOC)
+    for tier in ("member", "guest"):
+        demo = text_of(render_report(apply_tier(full, tier), True))
+        assert "노원구 상계로, 1층" in demo
+        assert "상계로 12" not in demo and "상계1동" not in demo and "상계동" not in demo
+    assert "노원구의 이 행정동" in text_of(render_report(apply_tier(full, "member"), True))
+
+
 def test_no_business_name_or_raw_address(art_env):
     full = run(Q, LOC)
     out = text_of(render_report(full)) + "\n".join(str(x) for x in flat(full)[3:])

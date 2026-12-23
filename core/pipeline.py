@@ -77,7 +77,7 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
         raise ValueError("bad_tier")
     cohort = replace(result.cohort, survival=None, timing=None, by_area=None) if result.cohort else None
     risk = replace(result.risk, factors=None) if result.risk else None
-    hist = replace(result.history, entries=None) if result.history else None
+    hist = replace(result.history, entries=None, operator_sure=None, n_operator_changes_sure=None) if result.history else None
     questions = result.questions[:1] if result.questions is not None else None
     return replace(result, cohort=cohort, risk=risk, history=hist, questions=questions,
                    sales=None, tier="guest")
@@ -229,8 +229,9 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
             hl[0] += {"floor": " 같은 층에 영업 중인 업소가 있습니다.",
                       "building": " 같은 건물에 영업 중인 업소가 있습니다."}.get(
                 h.level, " 현재 영업 중인 업소가 있습니다.")
-        hl.extend(_operator_lines(h))
-        hl.extend(_floor_area_lines(h, q.area))
+        if result.tier != "guest":
+            hl.extend(_operator_lines(h))
+            hl.extend(_floor_area_lines(h, q.area))
     else:
         hl = ["호실 이력을 불러오지 못했습니다."]
     secs.append(Section("history", "호실 이력 요약", tuple(hl)))
