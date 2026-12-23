@@ -1,5 +1,6 @@
 [server]
 address = "127.0.0.1"
+port = 8501  # 카카오 JS 키는 localhost:8501 에 등록됨
 headless = true
 
 [browser]
@@ -9,10 +10,10 @@ gatherUsageStats = false
 showErrorDetails = false
 
 [theme]
-# 12/23 상담 결과지 화면: 진한 청록 #005454(흰 배경 대비 약 9.6:1), 웜 오프화이트 배경
+# 12/23 상담 결과지 화면: 진한 청록 #1E5F8A(흰 배경 대비 약 9.6:1), 웜 오프화이트 배경
 base = "light"
-primaryColor = "#005454"
-backgroundColor = "#FAF8F5"
-secondaryBackgroundColor = "#F2EEE7"
-textColor = "#181C1C"
-linkColor = "#005454"
+primaryColor = "#1E5F8A"
+backgroundColor = "#F6F9FC"
+secondaryBackgroundColor = "#EAF5FC"
+textColor = "#1B2433"
+linkColor = "#1E5F8A"

@@ -3,6 +3,7 @@
 interfaces.md 3절의 필드를 그대로 따르는 합성 값이다. 상호·실주소 없음.
 주소 입력에 포함된 키워드로 시나리오를 고른다.
   (없음) 정상 / "이력없음" 호실 이력 없음 / "부분실패" 모델·매출 실패
+  "매출없음" 매출 참고 없음(no_sales) / 비회원·시연 모드는 apply_tier·render_report 가 반영
   "못찾음" 주소 못 찾음 / "서울밖" 서울 밖 / "빌드안함" ArtifactError
 """
 from __future__ import annotations
@@ -125,9 +126,19 @@ class SpotHistory:
     operator_scope: Optional[str] = None
     operator_tenures: Optional[tuple] = None
     operator_short_share: Optional[float] = None
+    open_businesses: Optional[tuple] = None
+    n_open: Optional[int] = None
+    building_floors: Optional[tuple] = None
     floor_areas: Optional[tuple] = None
     operator_years: Optional[tuple] = None
     operator_sure: Optional[tuple] = None
+
+
+@dataclass(frozen=True)
+class OpenBusiness:
+    area: Optional[float]
+    industry: str
+    n_changes: Optional[int]
 
 
 @dataclass(frozen=True)
@@ -142,6 +153,14 @@ class Sales:
     dong_name: Optional[str]
     monthly_sales_per_store: Optional[float]
     period: Optional[str]
+    n_stores: Optional[int] = None
+    seoul_median: Optional[float] = None
+    seoul_rank: Optional[int] = None
+    seoul_n: Optional[int] = None
+    unit: str = "dong"                   # 12/23: "trdar"(상권) | "dong"(행정동)
+    area_name: Optional[str] = None              # 상권 이름 (unit == "trdar")
+    area_type: Optional[str] = None              # 골목상권 | 발달상권 | 전통시장 | 관광특구
+    dong_monthly: Optional[float] = None           # 비교용 같은 동 값 (unit == "trdar"이고 동 값이 있을 때)
 
 
 @dataclass(frozen=True)
@@ -177,7 +196,7 @@ def validate_input(raw: dict) -> SiteQuery:
     if len(address) > 100:
         raise InputError("address_too_long", "address")
     floor = raw.get("floor")
-    if not isinstance(floor, int) or floor == 0 or not -3 <= floor <= 50:
+    if not isinstance(floor, int) or floor == 0 or not -3 <= floor <= 20:
         raise InputError("floor_out_of_range", "floor")
     area = raw.get("area")
     if not isinstance(area, (int, float)) or not 5 <= area <= 1000:
@@ -272,12 +291,16 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
                               operator_years=(2005, 2012, 2013, 2015, 2016),
                               operator_sure=(True, False, True, False),
                               operator_scope="floor" if history.level == "floor" else "spot")
+        elif "여러가게" in addr and history.level != "building":
+            history = replace(history, level="floor", has_open_business=True, n_open=3, open_industry=None,
+                              open_businesses=(OpenBusiness(21.0, "분식", None), OpenBusiness(33.0, "한식", 2),
+                                               OpenBusiness(58.5, "카페", 0)))
         elif "미연결" in addr and history.level != "building" and history.has_open_business:
             history = replace(history, operator_info="unlinked")
     n_op = history.n_operator_changes or 0
     q1_parts = [f"업소 {history.n_closed}곳이 문을 닫았"]
     if n_op:
-        q1_parts.append(f"지금 인허가로 운영자가 {n_op}번 바뀌었")
+        q1_parts.append(f"지금 영업 신고로 운영자가 {n_op}번 바뀌었")
     questions = (
         Question(1, f"이 호실에서 {'고, '.join(q1_parts)}습니다. "
                     "바뀐 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요."),
@@ -289,11 +312,30 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
     if "부분실패" in addr:
         risk = None
         errors = ("model_load_failed", "sales_unmapped")
-    return SiteResult(query, loc, cohort, risk, history, questions, None, errors, "member")
+    if "상권없음" in addr:
+        errors = ("trdar_unavailable",)
+    if "매출없음" in addr:
+        sales = Sales("no_sales", None, None, None)
+    else:
+        sales = Sales("ok", loc.dong_name, 38_600_000.0, "2025Q3~2026Q2", 10, 8_530_000.0, 13, 270)
+    if errors and "trdar_unavailable" not in errors:
+        sales = None
+    return SiteResult(query, loc, cohort, risk, history, questions, sales, errors, "member")
 
 
 def apply_tier(result: SiteResult, tier: str) -> SiteResult:
-    return replace(result, tier=tier)
+    """member 는 그대로, guest 는 3.5 표대로 가린다 (숫자·등급은 그대로)."""
+    if tier != "guest":
+        return replace(result, tier=tier)
+    c, r, h = result.cohort, result.risk, result.history
+    if c is not None:
+        c = replace(c, survival=None, timing=None, by_area=None)
+    if r is not None:
+        r = replace(r, factors=None)
+    if h is not None:
+        h = replace(h, entries=None, operator_sure=None, n_operator_changes_sure=None, open_businesses=None)
+    qs = result.questions[:1] if result.questions else result.questions
+    return replace(result, cohort=c, risk=r, history=h, questions=qs, sales=None, tier="guest")
 
 
 _GRADE = {"low": "낮음", "mid": "보통", "high": "높음"}
@@ -303,9 +345,9 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     secs = []
     c = result.cohort
     if c is not None:
-        a = f"{c.industry}, {c.area_bin}㎡, {'지하' if c.underground else '지상'}으로 문을 연"
+        a = f"{c.industry}, {c.area_bin}㎡, {'지하로' if c.underground else '지상으로'} 문을 연"
         secs.append(Section("cohort", "같은 조건 업소의 실제 결과", (
-            f"{a} {c.n:,}곳 중 {c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (대상 업종 전체 {c.overall_rate_2y * 100:.1f}%).",
+            f"{a} {c.n:,}곳 중 {c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 {c.overall_rate_2y * 100:.1f}%).",
         )))
     r = result.risk
     if r is not None:
@@ -318,13 +360,60 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         if h.level == "none":
             lines = ("기록된 음식점·카페 이력이 없습니다.",)
         else:
-            lines = (f"{h.since_year}년 이후 {h.n_closed}번 바뀜, 평균 {h.mean_months:.1f}개월 "
+            lines = (f"{h.since_year}년 이후 폐업 {h.n_closed}곳, 평균 {h.mean_months:.1f}개월 "
                      f"(서울에서 닫은 {result.query.industry} 평균 {h.baseline_months:.1f}개월).",)
             if h.has_open_business:
                 lines += ("현재 영업 중인 업소가 있습니다.",)
         secs.append(Section("history", "이 호실의 이력", lines))
     if result.questions:
         secs.append(Section("questions", "계약 전 확인 질문", tuple(q.text for q in result.questions)))
+    s = result.sales
+    if s is not None:
+        if s.status == "ok":
+            where = f"{result.location.gu}의 이 동" if demo_mode else f"{s.dong_name}"
+            secs.append(Section("sales", "매출 참고", (
+                f"{where}의 {result.query.industry} 가게 한 곳의 한 달 평균 매출(추정)은 약 "
+                f"{round(s.monthly_sales_per_store / 1e4):,}만 원입니다 ({s.period}).",
+                "동네·업종 평균이며 영업 중 점포 기준, 추정이며 수익이 아닙니다.")))
+        else:
+            secs.append(Section("sales", "매출 참고", ("이 동·업종의 매출 참고 자료가 없습니다 (추정, 수익 아님).",)))
     secs.append(Section("links", "더 보기", ("동네 인구·임대시세는 서울시 상권분석서비스에서 확인하세요.",)))
     secs.append(Section("notice", "안내", ("과거 통계이며 자리의 가치를 평가하지 않습니다.",)))
     return Report(tuple(secs), downloadable=result.tier == "member")
+
+
+# ---- 문장 입력 (3.8) 가짜 ----
+class FreeformError(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class FormFill:
+    address: Optional[str] = None
+    floor: Optional[int] = None
+    area: Optional[float] = None
+    industry: Optional[str] = None
+    franchise: Optional[bool] = None
+    notes: tuple = ()
+
+
+def freeform_available() -> bool:
+    import os
+    return os.environ.get("SITE_FAKE_GROQ") != "0"
+
+
+def parse_freeform(text: str) -> FormFill:
+    """키워드로 시나리오 선택: '실패' timeout 오류, '빈값' 전부 None, '일부' 주소·업종만, 그 밖엔 전체."""
+    if not str(text).strip():
+        raise FreeformError("empty")
+    if "실패" in text:
+        raise FreeformError("timeout")
+    if "빈값" in text:
+        return FormFill()
+    if "일부" in text:
+        return FormFill(address="가상로 1", industry="카페",
+                        notes=("문장에 없어 비워 둔 칸: 층, 면적, 가맹. 직접 골라 주세요.",))
+    return FormFill(address="가상로 79", floor=-1, area=66.1, industry="일식", franchise=False,
+                    notes=("20평을 66.1㎡로 바꿨어요.", "반지하는 지하 1층으로 봤어요."))

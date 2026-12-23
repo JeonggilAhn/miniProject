@@ -1,0 +1,10 @@
+{
+  "name": "site-check",
+  "version": "0.1.0",
+  "description": "서울 음식점·카페 창업 자리 분석: 같은 조건 실측 폐업률, 호실 이력(운영자 교체), 보조 위험 등급, 계약 전 확인 질문을 CLI로 받아 전달하는 skill",
+  "author": {
+    "name": "jeonggilahn"
+  },
+  "repository": "https://github.com/JeonggilAhn/miniProject",
+  "keywords": ["seoul", "restaurant", "site-analysis", "streamlit"]
+}

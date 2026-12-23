@@ -180,7 +180,31 @@ def geocode_point(lat: float, lng: float) -> tuple[Location, str]:
     return loc, display
 
 
+_FALLBACK_CODES = ("error", "timeout", "quota", "no_key", "auth")
+
+
 def geocode(address: str) -> Location:
+    """Kakao lookup; on transient failure fall back to the demo cache (docs 5.1)."""
+    try:
+        return geocode_live(address)
+    except GeocodeError as exc:
+        if exc.code in _FALLBACK_CODES:
+            from . import demo_cache
+            loc = demo_cache.load(address)
+            if loc is not None:
+                return loc
+        raise
+
+
+_TAIL = re.compile(r"\s*[(,].*$")
+
+
+def trim_address_tail(query: str) -> str:
+    """Drop a trailing '(dong, building)' or ', 101호' part, e.g. '가상로 12, 1층 (샘플동)' -> '가상로 12'."""
+    return _TAIL.sub("", query).strip()
+
+
+def geocode_live(address: str) -> Location:
     key = os.environ.get("KAKAO_REST_KEY")
     if not key:
         raise GeocodeError("no_key")
@@ -194,6 +218,11 @@ def geocode(address: str) -> Location:
     deadline = time.monotonic() + TOTAL_BUDGET
     data = _get("search/address.json", {"query": query, "size": 1}, key, deadline)
     docs = data.get("documents") or []
+    if not docs:
+        short = trim_address_tail(query)
+        if short and short != query:
+            data = _get("search/address.json", {"query": short, "size": 1}, key, deadline)
+            docs = data.get("documents") or []
     if not docs:
         raise GeocodeError("not_found")
     loc, coord = parse_document(docs[0])

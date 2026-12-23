@@ -16,12 +16,14 @@ from .types import ArtifactError
 log = logging.getLogger("core.artifacts")
 
 SCHEMA_VERSION = 1
-DEFAULT_DIR = "data/processed"
+DEFAULT_DIR = Path(__file__).resolve().parents[1] / "data" / "processed"  # 12/23: not cwd-relative
 
 SPOTS_COLS = {"road_key", "jibun_key", "floors", "area", "industry", "open_date", "close_date", "is_open"}
 COHORT_COLS = {"industry", "area_bin", "underground", "n", "rate_2y", "km_12", "km_24", "km_36",
                "timing", "at_risk_36", "xbar_z", "cell_grade"}
 SALES_COLS = {"dong_code", "dong_name", "industry", "monthly_sales_per_store", "min_stores", "period"}
+TRDAR_MAP_COLS = {"road_key", "trdar_cd", "trdar_name", "trdar_type"}
+TRDAR_SALES_COLS = {"trdar_cd", "trdar_name", "industry", "monthly_sales_per_store", "min_stores", "period"}
 
 
 @dataclass
@@ -39,6 +41,8 @@ class Artifacts:
     model: ModelBundle | None = None
     sales: pd.DataFrame | None = None
     errors: tuple[str, ...] = field(default_factory=tuple)
+    trdar_map: pd.DataFrame | None = None     # 12/23: road_key -> 상권 (optional)
+    sales_trdar: pd.DataFrame | None = None   # 12/23: 상권 x 업종 매출 (optional)
 
 
 def data_dir() -> Path:
@@ -76,6 +80,21 @@ def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _major_minor(v) -> tuple[str, str]:
+    parts = str(v).split(".")
+    return parts[0], parts[1] if len(parts) > 1 else ""
+
+
+def _check_sklearn_version(meta: dict) -> None:
+    """12/23 review: pickles from another sklearn major.minor may load wrongly. Logs only the two versions."""
+    import sklearn
+
+    built = meta.get("sklearn_version")
+    if built is not None and _major_minor(built) != _major_minor(sklearn.__version__):
+        log.warning("sklearn version mismatch: model=%s installed=%s", built, sklearn.__version__)
+        raise ArtifactError("sklearn_version")
+
+
 def _load_model(base: Path, manifest: dict) -> ModelBundle:
     import joblib
 
@@ -86,6 +105,7 @@ def _load_model(base: Path, manifest: dict) -> ModelBundle:
     entry = manifest.get("files", {}).get("closure_model.joblib")
     if entry and entry.get("sha256") != meta.get("sha256"):
         raise ArtifactError("sha_mismatch:model_manifest")
+    _check_sklearn_version(meta)
     cuts = _read_json(base / "grade_cuts.json")
     if "low_max" not in cuts or "mid_max" not in cuts:
         raise ArtifactError("schema:grade_cuts")
@@ -124,7 +144,15 @@ def load_artifacts(base: Path | None = None) -> Artifacts:
     except Exception as exc:
         log.warning("sales load failed: %s", type(exc).__name__)
         errors.append("sales_load_failed")
-    return Artifacts(spots, cohort, baseline, model, sales, tuple(errors))
+    trdar_map = sales_trdar = None
+    try:  # 12/23 review: missing/broken/unverified 상권 files fall back to dong values, but not silently
+        trdar_map = _read_parquet(base, manifest, "trdar_map.parquet", TRDAR_MAP_COLS)
+        sales_trdar = _read_parquet(base, manifest, "sales_trdar.parquet", TRDAR_SALES_COLS)
+    except Exception as exc:
+        log.warning("trdar load failed: %s", type(exc).__name__)
+        trdar_map = sales_trdar = None
+        errors.append("trdar_unavailable")
+    return Artifacts(spots, cohort, baseline, model, sales, tuple(errors), trdar_map, sales_trdar)
 
 
 @lru_cache(maxsize=4)

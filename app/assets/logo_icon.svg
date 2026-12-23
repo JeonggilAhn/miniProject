@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="SpotCheck Seoul">
+  <g fill="none" stroke="#1E5F8A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 54H58"/>
+    <path d="M10 54V32H22"/>
+    <path d="M22 54V14H36V54"/>
+    <path d="M36 26H47V54"/>
+    <path d="M47 38H55V54"/>
+    <path d="M27 21H31M27 28H31M14 39H18M40 33H43"/>
+  </g>
+  <rect x="25" y="40" width="8" height="14" rx="1.5" fill="#8DCDF2" stroke="#1E5F8A" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="44" cy="12" r="8" fill="#8DCDF2"/>
+  <path d="M40 12.2l2.8 2.8L48.2 9.4" fill="none" stroke="#1E5F8A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -7,7 +7,7 @@ from analysis.cohort import (INDUSTRIES, area_bin, build_cohort_table, cell_stat
 from analysis.keys import add_keys, jibun_key, parse_floors, road_key
 from analysis.model import make_pipeline_model
 from analysis.review import judge_room
-from analysis.sales import PERIOD, QUARTERS, build_sales
+from analysis.sales import MIN_MONTHLY_SALES, PERIOD, QUARTERS, build_sales
 
 SALES_COLS = ["기준_년분기_코드", "행정동_코드", "서비스_업종_코드_명", "당월_매출_금액"]
 STORE_COLS = ["기준_년분기_코드", "행정동_코드", "서비스_업종_코드_명", "전체_점포_수"]
@@ -38,6 +38,17 @@ def test_sales_min_three_stores_each_quarter():
     assert r.min_stores == 2 and pd.isna(r.monthly_sales_per_store)
 
 
+def test_sales_monthly_floor_one_million():
+    dongs = {"11110515": "청운효자동"}
+    # 분기 합 / 점포 / 3개월: 2,970,000 -> 월 99만 원(null), 3,000,000 -> 월 100만 원(유지)
+    r = build_sales(*_sales_fixture([5] * 4, 2_970_000), dongs)[0].query("industry == '한식'").iloc[0]
+    assert r.min_stores == 5 and pd.isna(r.monthly_sales_per_store)
+    r = build_sales(*_sales_fixture([5] * 4, 3_000_000), dongs)[0].query("industry == '한식'").iloc[0]
+    assert abs(r.monthly_sales_per_store - MIN_MONTHLY_SALES) < 1e-6
+    r = build_sales(*_sales_fixture([2] * 4, 9_000_000), dongs)[0].query("industry == '한식'").iloc[0]
+    assert pd.isna(r.monthly_sales_per_store)  # min_stores < 3 규칙 유지
+
+
 def test_sales_missing_quarter_is_null():
     s, t = _sales_fixture([5, 5, 5, 5])
     s = s.iloc[:3]
@@ -47,11 +58,11 @@ def test_sales_missing_quarter_is_null():
 
 def test_sales_hof_chicken_pooled_and_each_component_checked():
     dongs = {"11110515": "x"}
-    s1, t1 = _sales_fixture([10] * 4, 2_000_000, "호프-간이주점")
+    s1, t1 = _sales_fixture([10] * 4, 4_000_000, "호프-간이주점")
     s2, t2 = _sales_fixture([4] * 4, 5_000_000, "치킨전문점")
     r = build_sales(pd.concat([s1, s2]), pd.concat([t1, t2]), dongs)[0].query("industry == '호프·치킨'").iloc[0]
     # Σ매출 / Σ점포 / 3개월. 점포당 단순 평균이 아니라 점포 수 가중
-    assert abs(r.monthly_sales_per_store - (2e6 * 10 + 5e6 * 4) / 14 / 3) < 1e-6
+    assert abs(r.monthly_sales_per_store - (4e6 * 10 + 5e6 * 4) / 14 / 3) < 1e-6
     assert r.min_stores == 4
     # 구성 칸 하나가 3곳 미만이면 합쳐도 null
     s2, t2 = _sales_fixture([2] * 4, 5_000_000, "치킨전문점")
@@ -65,8 +76,8 @@ def test_sales_old_code_mapping_and_failure():
     assert failed == ["11999999"]
     ok = out[(out.industry == "한식") & out.dong_code.isin(["11740525", "11740526"])]
     assert len(ok) == 2 and ok.monthly_sales_per_store.notna().all()
-    assert out[out.dong_code == "11999999"].monthly_sales_per_store.isna().all()
-    assert len(out) == 3 * 7 and set(out.columns) == {"dong_code", "dong_name", "industry", "monthly_sales_per_store",
+    assert out[out.dong_code == "11999999"].empty  # 매핑 실패 동은 저장하지 않음
+    assert len(out) == 2 * 7 and set(out.columns) == {"dong_code", "dong_name", "industry", "monthly_sales_per_store",
                                                       "min_stores", "period", "built_at"}
 
 

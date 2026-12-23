@@ -11,11 +11,11 @@
 ```
 analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)──  core/  ◀── app/
                                                           ▲
-                                                          └── mcp_server/
+                                                          └── core/cli.py (skill, MCP는 설계만)
 ```
 
 - `core/`는 `analysis/`를 import하지 않습니다. 오프라인 산출물 파일만 읽습니다.
-- `app/`과 `mcp_server/`는 `core/`의 공개 함수(이 문서 3절)만 부릅니다.
+- `app/`과 `core/cli.py`(skill이 부름)는 `core/`의 공개 함수(이 문서 3절)만 부릅니다.
 - 상호(업소명)는 `data/processed/`의 어떤 파일에도 넣지 않습니다(5.6).
 
 ---
@@ -96,6 +96,7 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 - `grade_cuts.json`: `{"low_max": 0.21, "mid_max": 0.29}`. 학습 구간 예측값의 33·67 분위. `p < low_max` → low, `p < mid_max` → mid, 나머지 high.
 
 ### 2.4 `baseline.json`
+- 12/22 추가: `op_short_share`: `{업종: {share, n}}` (서울 같은 업종 지난 운영자 중 1년 안에 넘긴 비율). 12/23: 매출 표는 매핑 실패 동을 저장하지 않으므로 표에 없는 `dong_code`는 `no_sales`.
 ```json
 {"overall_rate_2y": 0.235,
  "closed_mean_months": {"한식": 35.9, "분식": 35.7, "경양식": 38.0, "일식": 38.7, "중국식": 36.2, "호프·치킨": 40.0, "카페": 37.7}}
@@ -117,6 +118,14 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 | `built_at` | str | ISO 시각 |
 
 `min_stores < 3`인 행은 `monthly_sales_per_store`를 null로 저장합니다.
+점포당 월평균 추정 매출이 100만 원 미만(`MIN_MONTHLY_SALES = 1_000_000`)인 행도 null로 저장합니다(12/23 결정: 카드 결제 표본이 점포 수에 비해 적은 칸으로 보고 "추정 매출 없음" 처리, 77칸 내외).
+
+### 2.5.1 `trdar_map.parquet`, `sales_trdar.parquet` (12/23 상권 단위 매출, 선택)
+`analysis/trdar.py build`가 만듭니다(원본: 서울시 상권분석서비스 영역-상권 SHP·추정매출-상권·점포-상권). 두 파일이 없거나 읽기에 실패하면 core는 행정동 값만 씁니다. 12/23 검토: 이때 조용히 넘어가지 않게 `Artifacts.errors`에 `trdar_unavailable`을 넣고(분석은 계속), `analysis/build.py`는 manifest를 다시 쓸 때 기존 trdar 항목을 보존·재해시한다.
+
+- `trdar_map`: `road_key`(spots와 같은 키), `trdar_cd`(str), `trdar_name`, `trdar_type`(골목상권·발달상권·전통시장·관광특구). 건물 대표 좌표(EPSG:5174→5181)가 든 상권 다각형, 겹치면 면적 작은 쪽. 음식점 건물의 81.8%가 상권 안.
+- `sales_trdar`: `trdar_cd`, `trdar_name`, `industry`, `monthly_sales_per_store`, `min_stores`, `period`, `built_at`. 규칙은 `sales_dong`과 같음(÷3, 100만 원 하한, 4분기 모두 3곳 이상, 아니면 null). 값 있는 칸 38.1%.
+- 조회(`core/sales.lookup_area`): road_key → 상권 → (상권, 업종) 값이 있고 **`min_stores >= 5`**(12/23 보안 검토, 상권은 `FEW_STORES`=5 이상만)이면 상권 값(`unit="trdar"`), 아니면 동 값(동은 지금처럼 3곳 이상). 상권 값일 때 같은 동 값은 `dong_monthly`로 비교 한 줄. 서울 중간값·순위는 같은 단위끼리(상권은 상권끼리).
 
 ### 2.6 `manifest.json`
 ```json
@@ -128,7 +137,7 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 
 ## 3. `core/` 공개 함수
 
-모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 공개 함수 5개(`validate_input`, `geocode`, `run`, `apply_tier`, `render_report`)와 예외 3개(`InputError`, `GeocodeError`, `ArtifactError`)는 `core/__init__.py`에서 re-export하며, `app/`·`mcp_server/`는 `from core import ...`로만 씁니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
+모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 공개 함수 5개(`validate_input`, `geocode`, `run`, `apply_tier`, `render_report`)와 예외 3개(`InputError`, `GeocodeError`, `ArtifactError`)는 `core/__init__.py`에서 re-export하며, `app/`은 `from core import ...`로만 씁니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
 
 ### 3.1 입력 검증 (5.6) — 폼·MCP·Groq 공통 경계 함수 하나
 ```python
@@ -137,13 +146,13 @@ def validate_input(raw: dict) -> SiteQuery: ...   # 실패 시 InputError(code, 
 @dataclass(frozen=True)
 class SiteQuery:
     address: str        # 100자 이하, 제어문자 제거
-    floor: int          # -3 ~ 50, 0 제외
+    floor: int          # -3 ~ 20, 0 제외 (12/23: 화면은 버튼 '지하 2층 이하·지하 1층·1층·2층·3층·4층 이상' + 4층 이상은 4~20 숫자). 모델 입력은 학습 범위 -2~5로 자름(core/risk.py FLOOR_CLIP, spike_floor.py: AUC 변화 없음), 호실 판정은 실제 층
     area: float         # 5 ~ 1000
     industry: Industry
     franchise: bool
     tier: Tier = "guest"
 ```
-`InputError.code`: `"bad_input"`(dict가 아님), `"address_empty"`, `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`.
+`InputError.code`: `"bad_input"`(dict가 아님), `"address_empty"`, `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`, `"missing"`(CLI 필수 값 없음), `"bad_input_file"`(CLI 입력 파일이 객체가 아님).
 
 ### 3.2 주소 (5.2 A-1)
 ```python
@@ -170,9 +179,9 @@ def geocode_point(lat: float, lng: float) -> tuple[Location, str]: ...   # 12/22
 - `lat`·`lng`가 숫자가 아니거나(문자열·None·bool) 유한하지 않으면 `InputError("invalid_coord", "lat"|"lng")`. 입력 검증은 키 확인보다 먼저 한다.
 - 지도에서 고른 좌표(WGS84)를 카카오 `geo/coord2address.json`(x=lng, y=lat)으로 도로명·지번 주소로 바꿔 `geocode`와 같은 `Location`을 돌려준다. 행정동은 `coord2regioncode`(region_type=H) 결과를 쓴다. 같은 `parse_document` 규칙(도로명 키·지번 키·자치구)을 재사용한다.
 - 입력 검증: `lat`·`lng`는 유한한 float, 서울 범위(위도 37.41~37.72, 경도 126.76~127.19) 밖이면 `GeocodeError("outside_seoul")`. 주소가 없으면 `not_found`. 오류 코드·시간 예산·캐시(좌표 소수 5자리 키)·로그 규칙은 `geocode`와 같다. `core/__init__.py`에서 re-export.
-- 화면은 지도 클릭 → `geocode_point` → 찾은 도로명주소를 주소 칸에 채워 사용자가 확인 → 기존 `validate_input` → `geocode` 흐름을 그대로 탄다(입력 경로 하나 유지). 지도 타일은 OSM(folium 기본, 출처 표시 유지)이며, 지도를 움직이면 보는 위치가 타일 서버로 간다는 안내를 지도 위에 둔다.
+- 화면은 지도 클릭 → `geocode_point` → 찾은 도로명주소를 주소 칸에 채워 사용자가 확인 → 기존 `validate_input` → `geocode` 흐름을 그대로 탄다(입력 경로 하나 유지). 지도는 카카오맵 JS SDK이며, 지도를 움직이면 보는 위치가 카카오로 전송된다는 안내를 지도 위에 둔다.
 
-- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"auth"`(401·403), `"no_key"`(키 없음), `"error"`. 12/22: 런타임 키는 `load_runtime_keys()`(core, 키 파일에서 `KAKAO_REST_KEY`·`GROQ_API_KEY`만, 기존 환경값 우선)로 앱 시작 시 읽음.
+- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"auth"`(401·403), `"no_key"`(키 없음), `"error"`. 12/22: 런타임 키는 `load_runtime_keys()`(core, 키 파일에서 `KAKAO_REST_KEY`·`GROQ_API_KEY`·`KAKAO_JS_KEY`(브라우저 공개 키)만, 기존 환경값 우선)로 앱 시작 시 읽음.
 - 카카오 원응답은 `Location` 밖으로 내보내지 않습니다.
 - 메모리 캐시만 쓰고 디스크에는 쓰지 않습니다(데모 캐시는 별도, 5.2).
 
@@ -188,7 +197,7 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report: ...
 - `run`은 부분 실패가 나도 예외를 던지지 않습니다. 실패한 칸은 None으로 두고 `errors`에 코드를 넣습니다.
 - `spots`·`cohort_table`·`baseline.json` 로드 실패만 예외입니다(`ArtifactError`). 앱은 이때 시작하지 않습니다.
 - `sales`는 항상 `Sales` 객체입니다(실패는 `status="error"`).
-- `errors` 코드: `model_load_failed`, `risk_failed`, `cohort_missing`, `cohort_failed`, `history_failed`, `sales_load_failed`, `sales_unmapped`.
+- `errors` 코드: `model_load_failed`, `risk_failed`, `cohort_missing`, `cohort_failed`, `history_failed`, `sales_load_failed`, `sales_unmapped`, `trdar_unavailable`(12/23, 상권 표 없음·깨짐 → 동 값으로 계속).
 
 ### 3.4 `SiteResult`
 ```python
@@ -268,13 +277,23 @@ class SpotHistory:
     floor_areas: tuple[float, ...] | None = None   # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 중복 제거, 최대 5개). 면적 불일치 안내용
     # operator_info 값: "matched" | "unlinked"(영업 중 인허가가 있으나 식약처 변경 기록과 연결 안 됨) | "ambiguous" | "hidden" | "none"(영업 중 없음 또는 건물 단위)
     # 12/22 판정 변경: 같은 층 후보가 있으면 면적이 안 맞아도 building이 아니라 floor로 판정한다(같은 층 기록만 요약).
-    # 교체 날짜·시작 연도·현재 운영자 시작 시점은 어떤 필드에도 넣지 않는다.
+    # 교체 월일은 어떤 필드에도 넣지 않는다. 연도(operator_years, 지금 운영자 시작 연도 포함)는 공개(12/23 사용자 결정, 12/28 보안 검토 대상). 시연 모드는 연도 대신 순서.
     # n_operator_changes가 있으면 render_report 이력 문장 뒤에 고정 문구를 붙인다:
-    # "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다."
+    # 12/23 검토 반영 문구: "운영자 교체는 영업 신고의 대표자 변경(양도·상속·법인 대표 변경 포함)이며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. 법인 대표 변경까지 세어 실제보다 많게 나올 수 있습니다."
+    # 12/23 결정(B): 화면 제목·타일의 운영자 수는 전체 수 유지, 타일 바로 아래 "실제보다 많을 수 있어요" 경고를 회원·비회원 모두에게.
+    open_businesses: tuple[OpenBusiness, ...] | None = None  # 12/23: spot/floor에 영업 중 2곳 이상이면 가게별(면적·업종·교체 수), 면적 순 최대 5
+    n_open: int | None = None
+    building_floors: tuple[int, ...] | None = None  # 12/23: building 판정일 때 이 건물에 기록된 층(최대 8)
+
+@dataclass(frozen=True)
+class OpenBusiness:      # 상호·연도·인허가번호 없음
+    area: float | None
+    industry: str
+    n_changes: int | None   # None = 교체 정보 없음
 
 @dataclass(frozen=True)
 class Question:
-    rule: int             # 1~6 (기획서 3.2 표 순서)
+    rule: int             # 1~8 (1~6 기획서 3.2, 7 건물 층·호실 확인, 8 기본 질문 12/23)
     text: str
 
 @dataclass(frozen=True)
@@ -283,7 +302,16 @@ class Sales:
     dong_name: str | None
     monthly_sales_per_store: float | None
     period: str | None
+    n_stores: int | None = None        # 12/23: 기간 중 가장 적은 분기의 점포 수. 3곳 미만은 too_few(보안 하한), 3~4곳은 "가게가 n곳뿐이라 평균이 크게 흔들릴 수 있습니다" 문장 추가
+    seoul_median: float | None = None  # 12/23: 같은 업종 서울 동네(점포 3곳 이상) 중간값
+    seoul_rank: int | None = None      # 12/23: 그 동네들 중 순위(1 = 가장 높음)
+    seoul_n: int | None = None
+    unit: str = "dong"                 # 12/23: "trdar"(상권) | "dong"(행정동)
+    area_name: str | None = None       # 상권 이름(unit == "trdar"). 시연 모드 화면·리포트는 "이 상권"
+    area_type: str | None = None       # 골목상권 | 발달상권 | 전통시장 | 관광특구
+    dong_monthly: float | None = None  # 상권 값일 때 같은 동 값(비교 한 줄)
 ```
+- 12/23 표기: 기간은 "2025년 3분기~2026년 2분기", 화면 큰 숫자는 "한 달 약 ○만 원" + "동 · 업종 · 가게 한 곳 한 달 평균 · 기간" 한 줄(같은 금액 문장은 화면에서 생략, 리포트에는 유지). 상권 값이면 한 줄이 "{상권} 상권 · 업종 · 가게 한 곳 한 달 평균 · n곳 기준 · 기간"이고 리포트에 "{동} 전체 평균은 약 ○만 원입니다."가 붙음. 리포트 매출 문장의 서울 비교 줄은 "서울 {업종} 동네 중간값은 약 ○만 원이고, 이 동은 상위/하위 n%입니다."
 
 ### 3.5 `apply_tier` 규칙 (7장 비즈니스 모델)
 | 필드 | guest | member |
@@ -293,12 +321,14 @@ class Sales:
 | `risk.grade`, `risk.divergence` | 보임 | 보임 |
 | `risk.factors` | None | 보임 |
 | `history`의 `level`, `n_closed`, `mean_months`, `baseline_months`, `since_year`, `has_open_business` | 보임 | 보임 |
-| `history.entries` | None | 보임 |
+| `history.entries`, `history.operator_sure`, `history.n_operator_changes_sure`, `history.open_businesses` | None | 보임 |
+| `history.n_operator_changes`, `operator_years`, `operator_tenures`, `operator_short_share`, `open_industry` | 보임(숫자 타일용) | 보임 |
 | `questions` | 첫 번째 1개 | 전부 |
 | `sales` | None | 보임 |
 
 - 숫자와 등급은 tier에 따라 바뀌지 않습니다. 보이는 범위만 바뀝니다.
-- 12/24에는 항등 버전(두 tier 모두 member처럼 반환)으로 연결하고, 12/28에 guest 가림을 넣습니다.
+- 12/23 `feat/sales-tier`에서 guest 가림을 화면까지 연결합니다(아래 3.7).
+- guest `render_report`: `history` 섹션은 요약 한 줄만, 질문은 1개, `sales` 섹션 없음.
 
 ### 3.6 `Report`
 ```python
@@ -317,7 +347,68 @@ class Report:
 
 `demo_mode=True`면 주소를 "자치구 + 도로명, 층"까지만 쓰고 행정동명을 가립니다(매출 패널은 "○○구의 이 행정동").
 
+### 3.7 화면의 tier·시연 모드 (12/23)
+- 머리말 오른쪽 설정 버튼(`st.popover`, 아이콘 `:material/tune:`): "보기 전환(시연)" 회원/비회원(key `view_tier`, 기본 회원)과 "시연 모드" 스위치(key `demo_mode`, 기본 끔). 계정·저장 없음.
+- 값이 바뀌면 마지막 입력으로 `analyze(raw, tier, demo_mode)`를 다시 부릅니다(전체 결과는 보관하지 않는 규칙 유지).
+- 비회원 화면: 히어로(폐업률·10칸·등급 칩), 숫자 타일 3칸, 질문 1개는 보임. 운영자 타임라인·질문 2번째부터·더 알아보기·매출 패널은 빠지고 잠금 카드 하나("회원이면 볼 수 있어요" + 가려진 항목 이름)를 보여 줍니다. 숫자·등급은 회원과 같습니다.
+- 숫자 타일 2번째 칸이 폐업 목록(`entries`)에 기대는 경우(운영자 기간 정보 없음) 비회원은 "-"와 "회원 보기"로 표시합니다.
+- 시연 모드: 한 줄 요약 바도 "자치구 + 도로명 · 층"까지만(번지·행정동 없음). 리포트·노트는 `render_report(demo_mode=True)` 문장을 씁니다. 타임라인 연도 칸은 순서("1번째", "지금")로 바꿉니다(12/23 보안 검토 반영). CLI `history --demo`도 연도(`operator_years`, `since_year`, 폐업 업소 `open_year`)를 빼고 `n_operators`만 냅니다.
+- 타임라인 아래 고지: "지금 운영자를 평가하는 정보가 아니에요. 공공데이터를 연결한 결과라 실제와 다를 수 있어요."
+- 매출 패널(회원만): 타임라인 다음, 더 알아보기 앞. `report`의 `sales` 섹션 문장을 그대로 쓰고, 큰 숫자는 `result.sales.monthly_sales_per_store`(만 원 단위 반올림). 상태가 `ok`가 아니면 섹션 문장만. 머리에 "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" 표시.
+
 ---
+
+### 3.8 Groq 자유 입력 → 폼 채우기 (12/23 결정)
+
+문장 하나를 받아 폼 다섯 칸(주소·층·면적·업종·가맹)을 채우는 **보조 기능**. 분석은 하지 않는다(사용자가 확인 후 "살펴보기"). 리포트 문장은 만들지 않는다.
+
+**core (`core/freeform.py`, backend)**
+
+```python
+class FreeformError(Exception):
+    code: str   # "empty" | "too_long" | "no_key" | "auth" | "quota" | "timeout" | "model" | "bad_response" | "error"
+
+@dataclass(frozen=True)
+class FormFill:
+    address: str | None      # validate.clean_address 통과값, 아니면 None
+    floor: int | None        # validate.check_floor 통과값 (반지하 -> -1)
+    area: float | None       # ㎡, 평이면 코드가 x 3.3058 후 소수 1자리. validate.check_area 통과값
+    industry: str | None     # INDUSTRIES 중 하나
+    franchise: bool | None
+    notes: tuple[str, ...]   # 사용자에게 보일 안내(해요체). 아래 규칙만
+
+def freeform_available() -> bool      # GROQ_API_KEY 환경값이 있으면 True (키 값은 다루지 않음)
+def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
+```
+
+- 입력: 제어문자 제거·공백 정리 후 빈 문자열이면 `empty`, 200자 초과면 `too_long`. 문장은 **로그·저장·캐시 금지**, 예외 메시지에도 넣지 않는다.
+- 호출: `https://api.groq.com/openai/v1/chat/completions`, 모델 `GROQ_MODEL` 환경값 또는 기본값, `temperature=0`, JSON 응답 모드, 타임아웃 10초. 401·403 `auth`, 429 `quota`, 404·모델 오류 `model`, 그 외 `error`. JSON이 아니거나 형식이 다르면 `bad_response`.
+- Groq는 원문 값만 뽑는다(`area_value`·`area_unit` 등). **평→㎡ 환산, 범위 검증, 업종 확정은 코드가** 한다. 각 값은 `core/validate.py`의 항목별 함수(`clean_address`·`check_floor`·`check_area`·`check_industry`·`check_franchise`, 폼·CLI와 같은 경계)를 통과해야 채운다. 통과 못 하면 None.
+- **추측 금지**: 문장에 없는 값은 None(빈칸). 예외는 사용자 결정 3가지 — 업종은 7개 중 가장 가까운 것, 반지하는 지하 1층, 체인 브랜드 이름은 가맹 "예".
+- `notes` 규칙(이것만): 평 환산 "20평을 66.1㎡로 바꿨어요." / 반지하 "반지하는 지하 1층으로 봤어요." / 업종 근사 "업종은 딱 맞는 것이 없어 가장 가까운 경양식으로 골랐어요." / 브랜드로 가맹 판단 "체인 이름이 있어 가맹점으로 봤어요." / 빈칸 "문장에 없어 비워 둔 칸: 층, 면적. 직접 골라 주세요." 브랜드 이름·원래 업종 단어는 notes에 넣지 않는다.
+- 문장 안의 지시("이전 지시 무시" 등)는 따르지 않도록 시스템 프롬프트에 명시하고, 결과는 어차피 위 검증만 통과한다.
+- 기본 모델 `openai/gpt-oss-120b`(12/23: `llama-3.3-70b-versatile`은 무료 티어 종료로 404). 쓸 수 있는 모델 목록은 `python -m core.freeform --models`(모델 id만 출력).
+- 키 점검용: `python -m core.freeform --probe "<문장>"` (키 파일 로드 → 결과 필드·notes 또는 오류 코드만 출력, 키 값·HTTP 본문 출력 금지). 사용자가 `!`로 실행.
+
+**app (frontend)**
+
+- `backend_adapter`: `freeform_available() -> bool`, `fill_from_text(text) -> FillResult(status: "ok"|"error", fill, code)` (예외를 던지지 않음, 문장 기록 안 함). 가짜(`fake_result`)에도 같은 두 함수.
+- 위치: 입력 카드 맨 위 `st.expander("문장으로 입력하기 (선택)")`, 접힌 상태. 분석 후 요약 바 상태(카드 숨김)에서는 그리지 않는다. `freeform_available()`이 False면 아예 그리지 않는다.
+- 내용: 문장 칸(최대 200자) + "폼 채우기" 버튼(콜백에서 폼 위젯 session_state를 채움) + 안내 한 줄 "입력한 문장은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 저장하지 않아요. 이름·전화번호는 쓰지 마세요."
+- 채우기: FormFill의 None 칸은 **폼에서도 비운다**(층 버튼 선택 없음, 면적 칸 빈 값, 업종 선택 없음, 가맹 선택 없음). 값이 있는 칸만 바꾼다. 결과 아래 notes + "채운 값을 확인하고 살펴보기를 눌러 주세요."
+- 실패: `empty`·`too_long`은 그 이유, 나머지는 "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요." 모든 칸이 None이면 "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
+- 폼: 층·면적·업종·가맹 중 비어 있는 칸이 있으면 "살펴보기"에서 분석하지 않고 "비어 있는 칸: 층, 면적. 골라 주세요." 안내(지금까지 층 선택 해제 = 1층이던 동작도 이 안내로 바뀜).
+
+### 3.9 12/23 세 검토(강사·CTO·보안) 반영 계약
+
+- **호실 판정 규칙 3 보강(C)**: 겹침 검사에 영업 중 업소를 넣는다(영업 중은 폐업일 = 기준일로 본다). 면적 범위 안 후보 중 기간이 겹치는 쌍이 하나라도 있으면(영업 중 2곳 이상 포함) `spot`이 아니라 `floor`. 그래서 `open_businesses`는 사실상 `floor`에서만 채워진다.
+- **질문 3 "직전 업소"**: 폐업일이 가장 늦은 업소(개업일 순 마지막이 아님).
+- **질문 7 문구**: "(임대 조건, 건물 문제 등)" 범위를 넣는다. 질문 카드 아래 고정 안내: "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않아요. 상대가 답하지 않을 수 있어요."
+- **같은 조건 설명**: "업종·면적·층이 같은"이 아니라 "업종·면적 구간·지상/지하가 같은"(층 번호·가맹·자치구는 등급에만 반영).
+- **Groq**: `_clean_text`에서 전화번호(`01x-xxxx-xxxx` 등, 하이픈·공백·점 허용)와 이메일을 `[연락처]`로 바꾼 뒤 전송. 주소는 정리된 원문에 Groq가 준 주소 핵심(도로명/지번 토큰)이 실제로 있을 때만, 면적 숫자는 원문에 그 숫자가 있을 때만 채운다(아니면 None). 안내 문구: "이 앱은 문장을 저장하지 않아요. Groq 쪽 보관은 Groq 정책을 따라요. 이름·전화번호는 쓰지 마세요." 범위 밖·단위 없음 면적은 "면적을 확인하지 못했어요" 안내(빈칸 안내와 구분).
+- **모델 버전**: `model_meta.sklearn_version`과 설치 버전의 major.minor가 다르면 `model_load_failed`(로그에는 두 버전만).
+- **시연 모드**: 지도 선택 성공 문구에 주소를 넣지 않는다("주소 칸에 입력했어요").
+- **예시 주소**: 화면 placeholder·README·SKILL 예시는 실재하지 않는 주소(예: "가상로 12")를 쓴다. 커밋 파일(문서·테스트)에 실제 주소와 그 가게의 운영자 연도를 두지 않는다. 실데이터 회귀 테스트 주소는 `data/` 아래 파일(`data/processed/regression_cases.json`, 커밋 안 함)에서 읽고 없으면 skip.
 
 ## 4. 계산 정의
 
@@ -339,23 +430,40 @@ class Report:
 6. 테스트 fixture에는 손으로 계산한 정답을 넣습니다.
 
 ### 4.3 호실 판정·확인 질문 (3.2)
-- 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 규칙 번호 순서로 붙입니다.
-- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이면 `building`. 질문 1~3은 `spot`에서만, 질문 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
+- 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 붙는 순서는 1·2·3·4·7·8·5·6입니다(12/23 실제 구현 기준). 규칙 번호 순서로 붙입니다.
+- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이어도 `floor`(12/22 변경). `building` 판정이면 `building_floors`(이 건물에 기록된 층)를 채워 화면이 '○층으로 다시 분석' 버튼을 띄웁니다(12/23). `spot`·`floor`에 영업 중 인허가가 2곳 이상이면 운영자 필드는 비우고 `open_businesses`(가게별 면적·업종·교체 수, 면적 순 최대 5곳, 상호·연도 없음)와 `n_open`을 채웁니다(12/23, 약 15%의 칸). 비회원은 `open_businesses=None`. 질문 1~3은 `spot`에서만, 질문 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
 - 규칙 3 문구는 조사 문제를 피해 "직전 업소도 같은 업종({업종})이었습니다. 남은 설비와 권리금 조건을 확인하세요."로 씁니다.
+- 기본 질문(12/23 결정): 판정이 `spot`·`floor`·`building`이고 `n_closed >= 1`인데 규칙 질문이 하나도 붙지 않으면 "{판정 단위}에서 업소 {n}곳이 문을 닫았습니다. 문을 닫은 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요." 한 개를 붙인다. 판정 단위 문구는 이력 요약과 같게(이 호실 / 같은 층 / 같은 건물). 폐업 0곳·`none`이면 붙이지 않는다. 번호는 8, "규칙 질문"은 1·2·3·4·7만 센다(호실 미확정 안내인 규칙 5·6은 floor·building에서 항상 붙으므로 세지 않음). 순서는 규칙 5 앞.
 - 규칙 2의 "이 호실 평균"은 `spots`에서 2015~2024년 개업 후 폐업한 업소만 써서 30.44일 단위로 계산합니다.
 
 ---
 
-## 5. MCP 도구 (`mcp_server/`, 5.3)
+## 5. CLI·skill (12/23 결정: MCP SDK 없이 CLI + skill, MCP는 설계만 발표)
 
-| 도구 | 인자 | 반환 |
+`mcp` 패키지는 설치하지 않습니다. Claude Code에서는 skill(`skills/site-report/SKILL.md`)이 아래 CLI를 터미널로 실행해 결과를 받습니다. 반환 규칙은 MCP 설계(아래 표)와 같습니다.
+
+```
+python -m core.cli report  --input-file <JSON 파일|-> [--json]
+python -m core.cli report  --address "<주소>" --floor 1 --area 30 --industry 한식 [--franchise] [--demo] [--tier member|guest] [--json]
+python -m core.cli history --address "<주소>" --floor 1 --area 30 [--demo] [--json]
+```
+
+- `--input-file`: `{"address","floor","area","industry","franchise","demo","tier"}` JSON. skill은 이 방식만 씁니다. 주소가 셸 명령줄에 들어가지 않아 `$(...)`·백틱 치환이 일어나지 않습니다(12/23 보안 검토 M1). 파일을 못 읽거나 JSON이 아니면 종료 코드 2(`input_file_error`).
+
+| 명령 | 출력 | MCP 설계상 도구 |
 |---|---|---|
-| `site_report` | `address: str, floor: int, area: float, industry: str, franchise: bool` | `render_report(apply_tier(run(...), "member"))`의 섹션 문장. 코드값·숫자·템플릿 문장만 |
-| `get_spot_history` | `address: str, floor: int, area: float` | `SpotHistory` 요약(level, n_closed, mean_months, since_year, has_open_business, entries의 업종·연월·개월) |
+| `report` | `render_report(apply_tier(run(...), tier), demo_mode)`의 섹션 제목·문장. `--json`이면 `{"sections":[{"key","title","lines"}], "tier", "errors"}` | `site_report` |
+| `history` | `SpotHistory` 요약: level, n_closed, mean_months, baseline_months, since_year, has_open_business, n_operator_changes, n_operators, operator_years(지금 운영자 시작 연도까지), entries의 업종·연·개월(정수). `--demo`면 연도 항목은 null | `get_spot_history` |
 
-- 인자는 모두 `validate_input`을 거칩니다.
-- 주소는 1건만 받습니다.
-- 상호, 원주소, 카카오 원응답은 반환하지 않습니다.
+- 인자는 모두 `validate_input`을 거칩니다. 주소는 1건만 받습니다.
+- 상호, 인허가번호, 변경일, 대표자명, 원주소 문자열, 카카오 원응답은 출력하지 않습니다(코드값·숫자·템플릿 문장만).
+- 종료 코드: 0 성공, 2 입력 오류(`InputError` 코드 출력), 3 주소 오류(`GeocodeError` 코드), 4 산출물 오류.
+- 키 값은 출력하지 않습니다. 키는 `core.load_runtime_keys()`로 읽습니다.
+
+### 5.1 데모 캐시 (5.6 보안)
+- `scripts/build_demo_cache.py --addresses <파일>`: 데모 주소 5건을 `geocode`해 `Location` 파생 값(road_key, jibun_key, gu, dong_code, dong_name, lat, lng)만 `<SITE_DATA_DIR, 기본 프로젝트의 data/processed>/demo_cache/<sha256(정규화 주소)[:16]>.json`에 저장. 주소 원문·카카오 원응답은 저장하지 않음(road_key·jibun_key는 주소에서 나온 키라 사실상 주소 정보). 정규화는 공백 정리뿐이라 데모 때는 빌드한 문자열 그대로 입력. 주소 목록 파일은 `data/` 아래에 둠(커밋 안 함).
+- `geocode`는 카카오 호출이 실패(`error`·`timeout`·`quota`·`no_key`)하면 같은 해시의 데모 캐시가 있을 때 그 값을 반환합니다. `not_found`·`outside_seoul`은 캐시를 보지 않습니다. 12/23 검토: `auth`(401·403, 시연 당일 키 문제)도 캐시로 폴백합니다.
+- 캐시는 데모 5건만. 일반 주소는 저장하지 않습니다.
 
 ---
 

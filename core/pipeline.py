@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import math
+import re
 from dataclasses import replace
 
 from . import cohort as cohort_mod
@@ -63,7 +65,8 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         log.warning("history failed: %s", type(exc).__name__)
         errors.append("history_failed")
 
-    sales = sales_mod.lookup(art.sales, loc.dong_code, loc.dong_name, query.industry)
+    sales = sales_mod.lookup_area(art.sales, art.sales_trdar, art.trdar_map, loc.road_key,
+                                  loc.dong_code, loc.dong_name, query.industry)
     if sales.status == "unmapped":
         errors.append("sales_unmapped")
     return SiteResult(query, loc, cohort, risk, hist, questions, sales, tuple(errors), "member")
@@ -77,7 +80,8 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
         raise ValueError("bad_tier")
     cohort = replace(result.cohort, survival=None, timing=None, by_area=None) if result.cohort else None
     risk = replace(result.risk, factors=None) if result.risk else None
-    hist = replace(result.history, entries=None) if result.history else None
+    hist = replace(result.history, entries=None, operator_sure=None, n_operator_changes_sure=None,
+                   open_businesses=None) if result.history else None
     questions = result.questions[:1] if result.questions is not None else None
     return replace(result, cohort=cohort, risk=risk, history=hist, questions=questions,
                    sales=None, tier="guest")
@@ -99,14 +103,15 @@ def _display_address(q: SiteQuery, loc: Location, demo: bool) -> str:
     return f"{base}, {floor}"
 
 
-def _history_line(h: SpotHistory, industry: str) -> str:
+def _history_line(h: SpotHistory, industry: str, demo: bool = False) -> str:
     base = f"서울에서 닫은 {industry} 평균 {h.baseline_months:.1f}개월"
     # Mean and Seoul baseline only when there is a closed business (2015+) to compare.
     mean = f", 평균 {h.mean_months:.1f}개월 ({base})" if h.mean_months is not None else ""
     if h.level == "spot":
         if h.n_closed == 0:
             return "이 호실에 폐업 기록은 없습니다."
-        return f"이 호실에서 {h.since_year}년 이후 {h.n_closed}번 바뀜{mean}."
+        since = "" if demo or not h.since_year else f"{h.since_year}년 이후 "
+        return f"이 호실에서 {since}폐업 {h.n_closed}곳{mean}."
     if h.level == "floor":
         return f"같은 층 이력: 폐업 기록 {h.n_closed}곳{mean}. 호실을 확정하지 못했습니다."
     if h.level == "building":
@@ -114,10 +119,10 @@ def _history_line(h: SpotHistory, industry: str) -> str:
     return "기록된 음식점·카페 이력이 없습니다."
 
 
-OPERATOR_NOTE = ("운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 "
-                 "어려워서 넘긴 경우를 구분하지 못합니다."
-                 " 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다.")
-OPERATOR_NONE = "운영자 교체 정보 없음(영업 중 인허가만 반영)"
+OPERATOR_NOTE = ("운영자 교체는 영업 신고의 대표자 변경(양도·상속·법인 대표 변경 포함)이며, "
+                 "장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. "
+                 "법인 대표 변경까지 세어 실제보다 많게 나올 수 있습니다.")
+OPERATOR_NONE = "운영자 교체 정보 없음(영업 중인 신고만 반영)"
 _TENURE_KO = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 
 
@@ -130,8 +135,24 @@ def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
     tol = history_mod.AREA_TOL
     if any(area * (1 - tol) <= a <= area * (1 + tol) for a in h.floor_areas):
         return ()
-    areas = ", ".join(f"{a:.1f}㎡" for a in h.floor_areas)
+    areas = ", ".join(f"{a:g}㎡" for a in h.floor_areas)
     return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
+
+
+def _open_list_lines(h: SpotHistory) -> tuple[str, ...]:
+    """12/23: 영업 중 2곳 이상이면 가게별 '면적 업종: 교체 n번'. 상호·연도 없음."""
+    if not h.open_businesses:
+        return ()
+    where = "같은 층" if h.level == "floor" else "이 호실 기록"
+    items = []
+    for b in h.open_businesses:
+        area = f"{b.area:g}㎡ " if b.area is not None else "면적 기록 없음 "
+        cnt = "교체 정보 없음" if b.n_changes is None else (f"운영자 교체 {b.n_changes}번" if b.n_changes else "운영자 교체 없음")
+        items.append(f"{area}{b.industry}: {cnt}")
+    more = f" 외 {h.n_open - len(h.open_businesses)}곳" if h.n_open and h.n_open > len(h.open_businesses) else ""
+    line = (f"{where}에 영업 중 가게가 {h.n_open}곳이라 어느 가게 자리인지는 계약서 면적으로 확인하세요. "
+            + " / ".join(items) + more + ".")
+    return (line, OPERATOR_NOTE) if any(b.n_changes for b in h.open_businesses) else (line,)
 
 
 def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
@@ -151,21 +172,21 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
     sure_txt = f"(확실 {sure}번)" if sure else ""
     if building:
         if n == 0:
-            line = "이 건물의 유일한 음식점 인허가는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+            line = "이 건물의 유일한 음식점 영업 신고는 지금 신고로 운영자가 바뀐 기록은 없습니다."
         else:
-            line = (f"이 건물의 유일한 음식점 인허가(층 기록 없음)는 지금 인허가로 운영자가 {n}번{sure_txt} "
+            line = (f"이 건물의 유일한 음식점 영업 신고(층 기록 없음)는 지금 신고로 운영자가 {n}번{sure_txt} "
                     "바뀌었습니다.")
     elif floor:
         if n == 0:
-            line = "같은 층 영업 중 업소는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+            line = "같은 층 영업 중 업소는 지금 영업 신고로 운영자가 바뀐 기록은 없습니다."
         else:
-            line = f"같은 층 영업 중 업소는 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+            line = f"같은 층 영업 중 업소는 지금 영업 신고로 운영자가 {n}번{sure_txt} 바뀌었습니다."
     elif n == 0:
-        line = "지금 인허가로 운영자가 바뀐 기록은 없습니다."
+        line = "지금 영업 신고로 운영자가 바뀐 기록은 없습니다."
     elif h.n_closed:
-        line = f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았고, 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+        line = f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았고, 지금 영업 신고로 운영자가 {n}번{sure_txt} 바뀌었습니다."
     else:
-        line = f"지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+        line = f"지금 영업 신고로 운영자가 {n}번{sure_txt} 바뀌었습니다."
     if h.operator_tenures:
         line += " " + short_tenure_sentence(h)
     elif n >= 3 and h.operator_tenure_bin in _TENURE_KO:
@@ -177,20 +198,68 @@ def short_tenure_sentence(h: SpotHistory) -> str:
     """'지난 운영자 5명 중 2명이 1년 안에 넘겼습니다 (서울 일식 평균 18%).' 날짜는 쓰지 않는다."""
     t = h.operator_tenures or ()
     k = sum(1 for b in t if b == "lt1y")
-    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼습니다"
+    s = (f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼습니다" if k
+         else f"지난 운영자 {len(t)}명 중 1년 안에 넘긴 사람은 없습니다")
     if h.operator_short_share is not None and h.open_industry:
         s += f" (서울 {h.open_industry} 평균 {h.operator_short_share * 100:.0f}%)"
     return s + "."
 
 
+_PERIOD = re.compile(r"(\d{4})Q([1-4])")
+
+
+def period_ko(period: str | None) -> str:
+    """'2025Q3~2026Q2' -> '2025년 3분기~2026년 2분기'."""
+    return _PERIOD.sub(lambda m: f"{m.group(1)}년 {m.group(2)}분기", period or "")
+
+
+# 12/23: 북촌(안국역) 일식은 매출 합이 서울시 화면과 같고 나누는 가게 수만 달랐다(서울시 5, 공개 점포 수 12).
+SALES_SEOUL_NOTE = ("서울시 상권분석서비스 화면은 카드 매출이 잡힌 가게 수로 나눠, "
+                    "같은 상권이 이 값보다 2배 넘게 크게 나올 수 있습니다.")
+
+
+def _man(v: float) -> str:
+    return f"{int(math.floor(v / 1e4 + 0.5)):,}"
+
+
+def seoul_compare(s, industry: str) -> str | None:
+    """'서울 일식 동네 중간값은 약 853만 원이고, 이 동은 상위 5%입니다.' (상권 값이면 '상권 중간값', '이 상권')."""
+    if s.seoul_median is None or not s.seoul_rank or not s.seoul_n:
+        return None
+    med = f"{int(math.floor(s.seoul_median / 1e4 + 0.5)):,}"
+    top = s.seoul_rank / s.seoul_n * 100
+    bottom = (s.seoul_n - s.seoul_rank + 1) / s.seoul_n * 100
+    where = f"상위 {max(1, round(top))}%" if top <= 50 else f"하위 {max(1, round(bottom))}%"
+    if getattr(s, "unit", "dong") == "trdar":
+        return f"서울 {industry} 상권 중간값은 약 {med}만 원이고, 이 상권은 {where}입니다."
+    return f"서울 {industry} 동네 중간값은 약 {med}만 원이고, 이 동은 {where}입니다."
+
+
 def _sales_lines(s, q: SiteQuery, loc: Location, demo: bool) -> tuple[str, ...]:
-    name = f"{loc.gu}의 이 행정동" if demo else (s.dong_name or "이 행정동")
+    dong = f"{loc.gu}의 이 동" if demo else (s.dong_name or "이 동")
+    trdar = getattr(s, "unit", "dong") == "trdar"
+    if trdar:
+        name = (f"{loc.gu}의 이 상권" if demo else f"{s.area_name} 상권") + (f"({s.area_type})" if s.area_type else "")
+    else:
+        name = dong
     if s.status == "ok":
-        man = f"{round(s.monthly_sales_per_store / 1e4):,}"
-        return (f"{name} {q.industry} 점포당 월평균 추정 매출은 약 {man}만 원입니다 ({s.period}).",
-                "동네·업종 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
+        man = _man(s.monthly_sales_per_store)  # same half-up as app sales_big
+        basis = f", {s.n_stores}곳 기준" if s.n_stores else ""
+        lines = [f"{name} {q.industry} 가게 한 곳의 한 달 평균 매출(추정)은 약 {man}만 원입니다 "
+                 f"({period_ko(s.period)}{basis})."]
+        if trdar and getattr(s, "dong_monthly", None):
+            lines.append(f"{dong} 전체 평균은 약 {_man(s.dong_monthly)}만 원입니다.")
+        cmp = seoul_compare(s, q.industry)
+        if cmp:
+            lines.append(cmp)
+        if s.n_stores is not None and s.n_stores < sales_mod.FEW_STORES:
+            unit_word = "상권" if trdar else "동"
+            lines.append(f"이 {unit_word}의 {q.industry} 가게가 {s.n_stores}곳뿐이라 평균이 크게 흔들릴 수 있습니다.")
+        if trdar:
+            lines.append(SALES_SEOUL_NOTE)
+        return tuple(lines) + (("상권·업종" if trdar else "동네·업종") + " 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
                 "빠져 있어 새로 연 가게가 기대할 매출보다 높을 수 있습니다. 임대료·인건비·재료비를 "
-                "빼기 전 추정 금액이며 수익이 아닙니다.")
+                "빼기 전 추정 금액이며 수익이 아닙니다. 카드 매출로 추정한 값입니다.",)
     if s.status in ("no_sales", "too_few"):
         return ("추정 매출 없음",)
     return ("매출 참고를 불러오지 못했습니다",)
@@ -205,11 +274,11 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     if c is not None:
         floor_ko = "지하" if c.underground else "지상"
         lines = [head,
-                 f"{c.industry}, {c.area_bin}㎡, {floor_ko}으로 문을 연 {c.n:,}곳 중 "
-                 f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (대상 업종 전체 "
+                 f"{c.industry}, {c.area_bin}㎡, {floor_ko}{'로' if c.underground else '으로'} 문을 연 {c.n:,}곳 중 "
+                 f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (서울 음식점·카페 전체 "
                  f"{c.overall_rate_2y * 100:.1f}%)."]
         if c.small_sample:
-            lines.append("참고용(표본 부족): 같은 조건 업소가 30곳 미만입니다.")
+            lines.append("참고용(기준 가게 부족): 같은 조건 가게가 30곳 미만입니다.")
     else:
         lines = [head, "같은 조건 업소 집계를 불러오지 못했습니다."]
     secs.append(Section("cohort", "같은 조건 업소의 실제 결과", tuple(lines)))
@@ -224,13 +293,14 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
 
     if result.history is not None:
         h = result.history
-        hl = [_history_line(h, q.industry)]
+        hl = [_history_line(h, q.industry, demo_mode)]
         if h.has_open_business:
             hl[0] += {"floor": " 같은 층에 영업 중인 업소가 있습니다.",
                       "building": " 같은 건물에 영업 중인 업소가 있습니다."}.get(
                 h.level, " 현재 영업 중인 업소가 있습니다.")
-        hl.extend(_operator_lines(h))
-        hl.extend(_floor_area_lines(h, q.area))
+        if result.tier != "guest":
+            hl.extend(_open_list_lines(h) or _operator_lines(h))
+            hl.extend(_floor_area_lines(h, q.area))
     else:
         hl = ["호실 이력을 불러오지 못했습니다."]
     secs.append(Section("history", "호실 이력 요약", tuple(hl)))

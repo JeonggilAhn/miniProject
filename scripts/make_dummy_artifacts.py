@@ -118,11 +118,23 @@ def main():
              for dc, dn in [("11350600", "상계1동"), ("11440690", "망원1동")] for ind in INDUSTRIES]
     pd.DataFrame(sales).to_parquet(OUT / "sales_dong.parquet", index=False)
 
+    # 12/23 CTO M2: 상권 표도 더미로 만들어 load_artifacts -> lookup_area 경로가 CI에서 돈다.
+    # 상계로 12 = 상권 안(5곳 이상, 상권 값), 월드컵로 5-2 = 상권 안이지만 4곳(동 값으로 대체), 테헤란로 200 = 상권 밖.
+    pd.DataFrame([
+        {"road_key": "노원구|상계로|12-0", "trdar_cd": "3110001", "trdar_name": "가상역", "trdar_type": "발달상권"},
+        {"road_key": "마포구|월드컵로|5-2", "trdar_cd": "3110002", "trdar_name": "예시골목", "trdar_type": "골목상권"},
+    ]).to_parquet(OUT / "trdar_map.parquet", index=False)
+    pd.DataFrame([
+        {"trdar_cd": cd, "trdar_name": nm, "industry": ind,
+         "monthly_sales_per_store": float(v) * 1e7, "min_stores": n, "period": "2025Q3~2026Q2", "built_at": built}
+        for cd, nm, n, v in [("3110001", "가상역", 12, 3), ("3110002", "예시골목", 4, 5)] for ind in INDUSTRIES
+    ]).to_parquet(OUT / "sales_trdar.parquet", index=False)
+
     files = ["spots.parquet", "cohort_table.parquet", "closure_model.joblib", "model_meta.json",
-             "grade_cuts.json", "baseline.json", "sales_dong.parquet"]
+             "grade_cuts.json", "baseline.json", "sales_dong.parquet", "trdar_map.parquet", "sales_trdar.parquet"]
     manifest = {"schema_version": 1, "built_at": built, "dummy": True,
                 "files": {f: {"sha256": sha256(OUT / f)} for f in files}}
-    for f in ["spots.parquet", "cohort_table.parquet", "sales_dong.parquet"]:
+    for f in ["spots.parquet", "cohort_table.parquet", "sales_dong.parquet", "trdar_map.parquet", "sales_trdar.parquet"]:
         manifest["files"][f]["rows"] = len(pd.read_parquet(OUT / f))
     (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"dummy artifacts written: {OUT}")

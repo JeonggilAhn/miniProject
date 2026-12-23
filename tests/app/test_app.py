@@ -14,7 +14,11 @@ def _run(address, floor=1, area=30.0, industry="호프·치킨", franchise="아�
         at = AppTest.from_file("app/main.py", default_timeout=30).run()
     assert not at.exception
     at.text_input(key="addr_input").set_value(address)
-    at.number_input(key="floor_input").set_value(floor)
+    if floor >= 4:
+        at.pills(key="floor_pill").set_value("4층 이상")
+        at.number_input(key="floor_high").set_value(floor)
+    else:
+        at.pills(key="floor_pill").set_value(screens.floor_label(floor) if floor > -2 else "지하 2층 이하")
     at.number_input(key="area_input").set_value(area)
     at.pills(key="industry_pill").set_value(industry)
     at.segmented_control(key="franchise_btn").set_value(franchise)
@@ -26,8 +30,19 @@ def _has_button(at, key):
     return any(b.key == key for b in at.button)
 
 
+def _popover_labels(node):
+    out = []
+    proto = getattr(node, "proto", None)
+    fields = {f.name for f in proto.DESCRIPTOR.fields} if proto is not None else set()
+    if "popover" in fields and proto.HasField("popover"):
+        out.append(proto.popover.label)
+    for child in getattr(node, "children", {}).values():
+        out += _popover_labels(child)
+    return out
+
+
 def _text(at):
-    parts = [m.value for m in at.markdown] + [c.value for c in at.caption]
+    parts = [m.value for m in at.markdown] + [c.value for c in at.caption] + _popover_labels(at.main)
     parts += [w.value for w in at.warning] + [i.value for i in at.info] + [e.value for e in at.error]
     return "\n".join(parts)
 
@@ -49,12 +64,12 @@ def test_normal():
     assert not at.exception
     t = _clean(at)
     assert "2,039곳" in t and "28.0%" in t and "높음" in t
-    assert len(at.get("vega_lite_chart")) == 3  # 면적별, 생존 곡선, 폐업 시기 (픽토그램은 아이콘)
+    assert len(at.get("vega_lite_chart")) == 3  # 면적별, 가게가 버틴 기간, 폐업 시기 (픽토그램은 아이콘)
     assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
-    assert "2017~2017" in t and "6개월 영업하고 문을 닫았어요" in t
-    assert "평균 8.4개월 영업" in t and "3번 바뀜, 평균 8.4개월" in t
+    assert "2017년 안" in t and "6개월 영업하고 문을 닫았어요" in t
+    assert "평균 8.4개월 영업" in t and "폐업 3곳, 평균 8.4개월" in t
     assert "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
-    assert "매출" not in t
+    assert "매출 참고(보조)" in t and "약 3,860만 원" in t  # 회원 기본: 매출 참고 패널
 
 
 def test_no_history():
@@ -82,8 +97,7 @@ def test_not_found_and_bad_input():
     assert "서울 밖" in _text(at)
     at = _run("")
     assert "주소를 입력" in _text(at)
-    at = _run("노원로 1", floor=0)
-    assert "층은" in _text(at)
+    # 층은 버튼이라 0·범위 밖 값을 넣을 수 없다 (core 검증은 tests/core/test_validate.py)
 
 
 def test_artifact_error():
@@ -94,7 +108,7 @@ def test_artifact_error():
 def test_small_sample():
     at = _run("노원로 표본")
     t = _clean(at)
-    assert "참고용(표본 부족)" in t and "같은 조건 표본이 부족해요" in t and "이 조건이면" not in t
+    assert "참고용(기준 가게 부족)" in t and "같은 조건 가게가 너무 적어요" in t and "이 조건이면" not in t
 
 
 def test_cohort_missing(monkeypatch):
@@ -104,7 +118,7 @@ def test_cohort_missing(monkeypatch):
         r.query, r.location, None, r.risk, r.history, r.questions, r.sales, r.errors, r.tier))(orig(q, l)))
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     at = _run("노원로 1")
-    assert not at.exception and "같은 조건 실측치를 불러오지 못했어요" in _text(at)
+    assert not at.exception and "같은 조건 실제 기록을 불러오지 못했어요" in _text(at)
 
 
 def test_pills_and_franchise_passed_through():
@@ -119,21 +133,21 @@ def test_pills_and_franchise_passed_through():
 
 def test_operator_fields_shown_and_hidden():
     t = _clean(_run("노원로 교체"))
-    assert "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
-    assert "양도(권리금 거래)" in t
+    assert "대표자가 바뀐 기록이 4번(확실 2번) 있어요" in t
+    assert "대표자 변경(양도·상속·법인 대표 변경 포함)" in t
     assert "6번 바뀌었어요" not in t
     t = _clean(_run("노원로 교체 영업중"))
     assert "지금은 중국식집이 영업하고 있어요" in t and "이 자리를 거쳐 간 가게" in t
     t = _clean(_run("노원로 1"))
-    assert "가게를 넘긴 기록" not in t and "운영자가 4번" not in t
+    assert "대표자가 바뀐 기록" not in t and "운영자가 4번" not in t
 
 
 def test_divergence_note_and_chip():
     t = _clean(_run("노원로 1"))
-    assert screens.DIVERGENCE_SHORT not in t  # 히어로 캡션은 없앰, 이유는 더 알아보기에
-    assert "참고 등급: 높음 · 실측과 다른 이유는 더 알아보기" in t
-    assert "등급과 실측치가 다른 이유" in t
-    assert "판단은 실측치를 먼저 보세요" in t and "가맹점이 아니라는 조건" in t  # 이유 후보는 더 알아보기
+    assert "등급은 모델 추정이라 실제 기록과 다를 수 있습니다." not in t  # 히어로 캡션은 없앰, 이유는 더 알아보기에
+    assert "참고 등급: 높음 · 실제 기록과 다른 이유 보기" in t  # popover 라벨
+    assert "등급과 실제 기록이 다른 이유" in t
+    assert "판단은 실제 기록을 먼저 보세요" in t and "가맹점이 아니라는 조건" in t  # 이유 후보는 더 알아보기
 
 
 def test_chip_without_divergence(monkeypatch):
@@ -144,7 +158,7 @@ def test_chip_without_divergence(monkeypatch):
         r, risk=replace(r.risk, divergence=None)))(orig(q, l)))
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     t = _clean(_run("노원로 1"))
-    assert "참고 등급: 높음" in t and "실측과 다른 이유" not in t and screens.DIVERGENCE_SHORT not in t
+    assert "참고 등급: 높음" in t and "실제 기록과 다른 이유" not in t and "등급은 모델 추정이라 실제 기록과 다를 수 있습니다." not in t
 
 
 def _map_script():
@@ -230,7 +244,7 @@ def test_no_js_key_shows_guide():
 def test_first_screen_without_key_has_notice():
     at = AppTest.from_file("app/main.py", default_timeout=30).run()
     assert not at.exception and "주소를 직접 입력" in "\n".join(i.value for i in at.info)
-    assert len(at.toggle) == 0  # 지도를 쓸 수 없으면 토글 대신 안내만
+    assert [t.key for t in at.toggle] == ["demo_mode"]  # 지도 토글은 없고 시연 모드 스위치만
 
 
 def test_map_toggle_default_off_and_on(fake_map):
@@ -350,7 +364,7 @@ def test_stale_condition_warning():
 
 def test_basis_and_sources():
     t = _clean(_run("노원로 1"))
-    assert "업종·면적·층이 같은 가게 2,039곳 기준 (주소와 무관)" in t
+    assert "업종·면적 구간·지상/지하가 같은 가게 2,039곳 기준 (주소와 무관)" in t
     for s in ("행정안전부 지방행정인허가", "우리마을가게 상권분석서비스", "15145167", "CC BY 4.0", "카카오"):
         assert s in t
     first = _text(AppTest.from_file("app/main.py", default_timeout=30).run())
@@ -373,7 +387,7 @@ def test_hero_headline_and_numbers():
     assert "비슷한 가게들의 2년 기록" in t
     assert "이 조건이면 10곳 중 3곳이 2년 안에 문을 닫았어요" in t
     assert "같은 조건 2년 내 폐업률" in t and "28.0%" in t
-    assert "서울 호프·치킨 전체 평균(23.5%)보다 4.5%p 높아요" in t
+    assert "서울 음식점·카페 전체 평균(23.5%)보다 4.5%포인트 높아요" in t
     assert "카페" in _clean(_run("노원로 1", industry="카페"))
 
 
@@ -385,21 +399,23 @@ def test_hero_friendly_one_in_n(monkeypatch):
         r, cohort=replace(r.cohort, rate_2y=0.245)))(orig(q, l)))
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     t = _clean(_run("노원로 1"))
-    assert "4곳 중 1곳이 2년 안에" in t and "1.0%p 높아요" in t and "24.5%" in t
+    assert "4곳 중 1곳이 2년 안에" in t and "1.0%포인트 높아요" in t and "24.5%" in t
 
 
 def test_pictogram_cells():
     def states(rate):
         return screens.pictogram_states(rate)
-    assert states(0.245) == ["full"] * 2 + ["part"] + ["empty"] * 7
-    assert states(0.28) == ["full"] * 2 + ["part"] + ["empty"] * 7
-    assert states(0.22) == ["full"] * 2 + ["empty"] * 8  # 나머지 0.2 < 0.25
-    assert states(0.0) == ["empty"] * 10
+    assert states(0.245) == ["full"] * 2 + ["part50"] + ["empty"] * 7  # 나머지 0.45 -> 50% 칠함
+    assert states(0.29) == ["full"] * 2 + ["part90"] + ["empty"] * 7
+    assert states(0.22) == ["full"] * 2 + ["part20"] + ["empty"] * 7
+    assert states(0.201) == ["full"] * 2 + ["empty"] * 8  # 반올림 0 -> 빈칸
+    assert states(0.298) == ["full"] * 3 + ["empty"] * 7  # 반올림 100 -> 다음 칸 채움
+    assert states(0.0) == ["empty"] * 10 and states(1.0) == ["full"] * 10
 
 
 def test_by_area_shown_and_hidden(monkeypatch):
     t = _text(_run("노원로 1"))
-    assert "면적이 다르면? (과거 실측)" in t
+    assert "면적이 다르면? (과거 실제 기록)" in t
     from app import fake_result
     orig = fake_result.run
     monkeypatch.setattr(fake_result, "run", lambda q, l: (lambda r: r.__class__(
@@ -437,8 +453,8 @@ def test_factor_line():
 def test_story_title_variants():
     base = dict(level="spot", n_closed=0, has_open_business=False, operator_years=None, n_operator_changes=None)
     six = (1997, 2003, 2004, 2006, 2011, 2019)
-    assert screens.story_title(N(**{**base, "operator_years": six})) == "이 자리는 1997년부터 운영자 6명이 거쳐 갔어요"
-    assert screens.story_title(N(**{**base, "n_operator_changes": 5})) == "이 자리는 지금 인허가로 운영자가 5번 바뀌었어요"
+    assert screens.story_title(N(**{**base, "operator_years": six})) == "이 자리는 지금 영업 신고로 운영자 6명이 거쳐 갔어요"
+    assert screens.story_title(N(**{**base, "n_operator_changes": 5})) == "이 자리는 지금 영업 신고로 운영자가 5번 바뀌었어요"
     assert screens.story_title(N(**{**base, "level": "floor", "n_closed": 2})) == "같은 층은 가게 2곳이 문을 닫았어요"
     assert screens.story_title(N(**{**base, "level": "building", "has_open_business": True})) \
         == "같은 건물은 지금 가게가 영업 중이에요"
@@ -448,7 +464,7 @@ def test_story_title_variants():
 
 def test_story_title_in_screen():
     t = _clean(_run("노원로 교체"))
-    assert "이 자리는 2005년부터 운영자 5명이 거쳐 갔어요" in t  # 교체 4번 = 운영자 5명
+    assert "지금 영업 신고로 운영자 5명이 거쳐 갔어요" in t  # 교체 4번 = 운영자 5명
     t = _clean(_run("노원로 1"))
     assert "이 자리는 가게 3곳이 문을 닫았어요" in t
     t = _clean(_run("노원로 같은층"))
@@ -461,7 +477,7 @@ def test_story_body_and_josa():
           n_operator_changes=None, operator_info="none", operator_scope=None)
     assert screens.story_body(h) == ["폐업 기록은 없어요.", "지금은 카페가 영업하고 있어요."]
     h2 = N(**{**h.__dict__, "open_industry": "한식", "n_operator_changes": 3, "n_operator_changes_sure": 1})
-    assert screens.story_body(h2)[0] == "가게를 넘긴 기록이 3번(확실 1번) 있어요."
+    assert screens.story_body(h2)[0] == "대표자가 바뀐 기록이 3번(확실 1번) 있어요."
     assert "지금은 한식집이 영업하고 있어요." in screens.story_body(h2)
     h3 = N(**{**h.__dict__, "operator_info": "unlinked", "open_industry": None})
     assert screens.story_body(h3)[0].startswith("운영자 교체 정보 없음")
@@ -471,14 +487,14 @@ def test_open_variants_in_screen():
     t = _clean(_run("노원로 영업중 업종미상 교체"))
     assert "지금도 영업 중인 가게가 있어요" in t and "지금은 중국식집" not in t
     t = _clean(_run("노원로 영업중"))
-    assert "지금은 중국식집이 영업하고 있어요" in t and "가게를 넘긴 기록" not in t
+    assert "지금은 중국식집이 영업하고 있어요" in t and "대표자가 바뀐 기록" not in t
     body = [part for l in t.splitlines() for part in l.split(" · ") if part.startswith("지금은")]
     assert body and not re.search(r"\d{4}|개월", body[0])  # 개업 시점·기간은 쓰지 않는다
 
 
 def test_floor_open_unlinked_and_building_open():
     t = _clean(_run("노원로 같은층 영업중 교체"))
-    assert "같은 층은 2005년부터 운영자 5명이 거쳐 갔어요" in t and "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
+    assert "같은 층은 가게 3곳이 문을 닫았고, 지금 영업 신고로 운영자 5명이 거쳐 갔어요" in t and "대표자가 바뀐 기록이 4번(확실 2번) 있어요" in t
     t = _clean(_run("노원로 영업중 미연결"))
     assert "운영자 교체 정보 없음(식약처 변경 기록 없음)" in t and "지금은 중국식집이 영업하고 있어요" in t
     t = _clean(_run("노원로 건물 영업중"))
@@ -488,13 +504,13 @@ def test_floor_open_unlinked_and_building_open():
 
 def test_questions_card_and_checklist():
     t = _clean(_run("노원로 1"))
-    assert "계약 전에 꼭 물어볼 것 3가지" in t
+    assert "계약 전에 꼭 물어볼 것 **3가지**" in t
     assert "중개사나 임대인에게 그대로 물어보세요" in t
 
 
 def test_question1_matches_core_template():
     t = _clean(_run("노원로 교체"))
-    assert "업소 3곳이 문을 닫았고, 지금 인허가로 운영자가 4번 바뀌었습니다" in t
+    assert "업소 3곳이 문을 닫았고, 지금 영업 신고로 운영자가 4번 바뀌었습니다" in t
     assert "바뀐 이유(임대 조건, 건물 문제 등)" in t
 
 
@@ -510,7 +526,7 @@ def test_timeline_rows_and_subtitle():
     assert "지난 운영자 4명 중 2명이 1년 안에 넘겼어요 · 서울 중국식 평균 18%" in t
     assert "비슷해요" not in t
     assert "3년 넘게 운영하다 넘겼어요" in t and "1년도 안 되어 넘겼어요" in t and "1~3년 운영하다 넘겼어요" in t
-    assert "같은 인허가 · 넘김(추정)" in t and "일식 · 폐업" in t
+    assert "같은 영업 신고 · 넘김(추정)" in t and "일식 · 폐업" in t
     assert "지금 중국식집이 영업하고 있어요" in t
     assert "2005~2012" in t and "2015~2016" in t and "2016~지금" in t  # 지금 운영자는 시작 연도까지만
     assert screens.SHORT_CAVEAT.replace(chr(92), "") in t
@@ -533,11 +549,11 @@ def test_history_rows_show_current_operator_start_year():
           open_industry="일식", has_open_business=True, level="building", operator_scope="building")
     rows = screens.history_rows(h)
     assert [(r["start"], r["end"]) for r in rows] == [("1997", "2003"), ("2003", "2004"), ("2004", "2019"), ("2019", "지금")]
-    assert [r["industry"] for r in rows] == ["같은 인허가"] * 3 + ["일식"]
+    assert [r["industry"] for r in rows] == ["같은 영업 신고"] * 3 + ["일식"]
     assert [screens.year_text(r) for r in rows] == ["1997~2003", "2003~2004", "2004~2019", "2019~지금"]
     assert [r["sentence"] for r in rows] == ["3년 넘게 운영하다 넘겼어요", "1년도 안 되어 넘겼어요",
                                             "3년 넘게 운영하다 넘겼어요", "지금 일식집이 영업하고 있어요"]
-    assert [r["badge"] for r in rows] == ["같은 인허가", "같은 인허가 · 넘김(추정)", "같은 인허가", "영업 중"]
+    assert [r["badge"] for r in rows] == ["같은 영업 신고", "같은 영업 신고 · 넘김(추정)", "같은 영업 신고", "영업 중"]
     assert [r["short"] for r in rows] == [False, True, False, False]
 
 
@@ -583,7 +599,7 @@ def test_input_stays_open_after_failure():
 # ---- 판정 단위·면적 안내 ----
 def test_area_mismatch_notice_and_button():
     at = _run("노원로 같은층")
-    assert any("같은 층 기록 면적: 40.0㎡ · 58.2㎡." in i.value for i in at.info)
+    assert any("같은 층 기록 면적: 40㎡ · 58.2㎡." in i.value for i in at.info)
     assert any("면적이 다르면 같은 호실로 보지 않습니다" in i.value for i in at.info)
     assert at.button(key="reanalyze_1").label == "58.2㎡로 다시 분석"
     at.button(key="reanalyze_1").click().run()
@@ -646,7 +662,7 @@ def test_css_key_selectors_and_no_web_fonts():
     from app import style
     css = style.CSS
     assert ".st-key-inputcard_hidden { display: none" in css  # 접힌 입력 카드는 그려 두고 숨김
-    assert "max-width: 880px" in css and "#FAF8F5" in css and "#005454" in css
+    assert "max-width: 880px" in css and "#F6F9FC" in css and "#1E5F8A" in css
     assert "Pretendard" not in css and "fonts.googleapis" not in css and "@import" not in css
     assert "border-radius: 16px" in css
     assert "tlrow_" in css and "::before" in css  # 세로선·점
@@ -663,7 +679,7 @@ def test_fact_tiles():
           operator_tenures=("ge3y", "lt1y", "1to3y", "ge3y", "ge3y"), operator_short_share=0.27,
           entries=(), n_closed=0, mean_months=None)
     t = screens.fact_tiles(h)
-    assert t[0][:3] == ("6명", "거쳐 간 운영자", "1997년부터")
+    assert t[0][:3] == ("6명", "지금 영업 신고의 운영자", "1997년부터")
     assert t[1] == ("1명", "1년 안에 넘긴 운영자", "지난 5명 중 · 서울 평균 27%", True)
     assert t[2][:2] == ("0곳", "문 닫은 가게")
     h2 = N(level="floor", operator_years=None, n_operator_changes=None, operator_tenures=None,
@@ -671,3 +687,216 @@ def test_fact_tiles():
     t2 = screens.fact_tiles(h2)
     assert t2[0][0] == "-" and t2[1][:3] == ("2곳", "1년 안에 닫은 가게", "폐업 3곳 중")
     assert t2[2] == ("3곳", "같은 층에서 문 닫은 가게", "평균 15.0개월 영업", False)
+
+
+# ---- 보기 전환(시연)·시연 모드·매출 패널 ----
+def _set_view(at, tier=None, demo=None):
+    if tier is not None:
+        at.segmented_control(key="view_tier").set_value(tier)
+    if demo is not None:
+        at.toggle(key="demo_mode").set_value(demo)
+    at.run()
+    assert not at.exception
+    return at
+
+
+def test_settings_defaults_and_labels():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert at.segmented_control(key="view_tier").value == "회원"
+    assert at.segmented_control(key="view_tier").label == "보기 전환(시연)"
+    assert at.toggle(key="demo_mode").value is False
+    t = _clean(at)
+    assert "로그인" not in t and "회원 전용" not in t
+
+
+def test_guest_hides_details_and_shows_lock_card():
+    at = _run("노원로 교체 영업중")
+    member = _clean(at)
+    _set_view(at, tier="비회원")
+    g = _clean(at)
+    assert at.session_state["outcome"].result.tier == "guest"
+    assert "이 자리를 거쳐 간 가게" not in g and "더 알아보기" not in g and "매출 참고(보조)" not in g
+    assert "회원이면 볼 수 있어요" in g
+    for item in screens.LOCK_ITEMS:
+        assert item in g
+    assert len(at.get("vega_lite_chart")) == 0 and len(at.get("download_button")) == 0
+    assert "1가지" not in g and "계약 전에 꼭 물어볼 것" in g
+    assert "전체 질문은 회원 보기에서 볼 수 있어요" in g
+    assert "대표자가 바뀐 기록이 4번 있어요" in g and "확실" not in g
+    assert "계약 전에 꼭 물어볼 것 **3가지**" in member
+    assert "로그인" not in g and "회원 전용" not in g
+    # 숫자·등급은 회원과 같다
+    for s in ("2,039곳", "28.0%", "참고 등급: 높음", "이 조건이면 10곳 중 3곳이 2년 안에"):
+        assert s in member and s in g
+    _set_view(at, tier="회원")  # 다시 회원
+    m2 = _clean(at)
+    assert "이 자리를 거쳐 간 가게" in m2 and "회원이면 볼 수 있어요" not in m2 and "매출 참고(보조)" in m2
+
+
+def test_guest_tile_placeholder_when_entries_hidden():
+    at = _set_view(_run("노원로 1"), tier="비회원")
+    g = _clean(at)
+    assert "회원 보기" in g and "1년 안에 닫은 가게" in g
+    t = screens.fact_tiles(N(level="spot", operator_years=None, n_operator_changes=None, operator_tenures=None,
+                             entries=None, n_closed=3, mean_months=8.4))
+    assert t[1] == ("-", "1년 안에 닫은 가게", "회원 보기", False)
+
+
+def test_toggle_reanalyzes_with_last_input_only(monkeypatch):
+    calls = []
+    orig = backend_adapter.analyze
+
+    def spy(raw, tier="member", demo_mode=False):
+        calls.append((raw["address"], tier, demo_mode))
+        return orig(raw, tier=tier, demo_mode=demo_mode)
+
+    monkeypatch.setattr(backend_adapter, "analyze", spy)
+    at = _run("노원로 1")
+    assert calls == [("노원로 1", "member", False)]
+    _set_view(at, tier="비회원")
+    _set_view(at, demo=True)
+    assert calls[1:] == [("노원로 1", "guest", False), ("노원로 1", "guest", True)]
+    _set_view(at)  # 값이 같으면 다시 분석하지 않는다
+    assert len(calls) == 3
+    # 보관하는 것은 apply_tier 이후 결과 하나와 마지막 입력뿐
+    from app.fake_result import SiteResult
+    assert at.session_state["outcome"].result.tier == "guest"
+    assert at.session_state["last_raw"]["address"] == "노원로 1"
+    assert not any(isinstance(v, SiteResult) for v in at.session_state.filtered_state.values())
+
+
+def test_toggle_before_analysis_does_not_crash():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    _set_view(at, tier="비회원", demo=True)
+    assert "outcome" not in at.session_state
+    at = _run("노원로 1", at=at)  # 설정이 이미 비회원·시연이면 그대로 분석
+    assert at.session_state["outcome"].result.tier == "guest"
+
+
+def test_demo_mode_summary_has_no_lot_number():
+    at = _run("서울특별시 노원구 가상로 123-4 가상1동")
+    _set_view(at, demo=True)
+    t = _clean(at)
+    assert "노원구 가상로 · 1층 · 30㎡ · 호프·치킨 · 가맹 아님" in t
+    assert "123-4" not in t and "가상1동" not in t
+    at.session_state["addr_input"] = "다른 주소 9-9"
+    at.run()
+    w = [x.value for x in at.warning if "주소가 바뀌었습니다" in x.value]
+    assert w and "이전 주소의 결과" in w[0] and "123-4" not in w[0]
+
+
+def test_demo_mode_sales_sentence_uses_gu():
+    at = _set_view(_run("노원로 1"), demo=True)
+    t = _clean(at)
+    assert "이 동 · 호프·치킨 · 가게 한 곳 한 달 평균" in t and "가상1동" not in t
+    t2 = _clean(_set_view(at, demo=False))
+    assert "가상1동 · 호프·치킨 · 가게 한 곳 한 달 평균" in t2
+
+
+def test_sales_panel_ok_and_none():
+    t = _clean(_run("노원로 1"))
+    assert "매출 참고(보조)" in t and "동네·업종 평균 · 영업 중 점포 기준 · 수익 아님" in t
+    assert "약 3,860만 원" in t and "가게 한 곳 한 달 평균 · 10곳 기준 · 2025년 3분기~2026년 2분기" in t and t.count("3,860만") == 1
+    assert "추정이며 수익이 아닙니다" in t
+    t = _clean(_run("노원로 매출없음"))
+    assert "매출 참고(보조)" in t and "매출 참고 자료가 없습니다" in t and "만 원" not in t
+    # 부분 실패(sales None)는 기존 안내만
+    t = _clean(_run("노원로 부분실패"))
+    assert "매출 참고(보조)" not in t and "매출 참고를 불러오지 못했습니다" in t
+
+
+def test_sales_big_number_rounding():
+    assert screens.sales_big(N(status="ok", monthly_sales_per_store=38_600_000.0)) == "한 달 약 3,860만 원"
+    assert screens.sales_big(N(status="ok", monthly_sales_per_store=12_345_000.0)) == "한 달 약 1,235만 원"
+    assert screens.sales_big(N(status="no_sales", monthly_sales_per_store=None)) is None
+    assert screens.sales_big(N(status="ok", monthly_sales_per_store=None)) is None
+
+
+def test_sales_card_css_and_margin_rule():
+    from app import style
+    for k in ("sales_card", "lock_card", "sales_big", "lock_head"):
+        assert f"st-key-{k}" in style.CSS
+    assert ".st-key-sales_big [data-testid=\"stMarkdownContainer\"]" in style.CSS
+
+
+def test_year_text_demo_uses_order():
+    rows = [{"kind": "operator", "start": "1997", "end": "2003"}, {"kind": "now", "start": "2019", "end": "지금"}]
+    assert [screens.year_text(r, True, i + 1) for i, r in enumerate(rows)] == ["1번째", "지금"]
+    assert screens.year_text(rows[1]) == "2019~지금"
+
+
+def test_demo_hides_years_in_title_and_tiles():
+    h = N(entries=(), n_closed=0, operator_years=(1997, 2003, 2019), operator_tenures=("ge3y", "lt1y"),
+          operator_sure=(True, True), n_operator_changes=2, open_industry="일식", has_open_business=True,
+          level="spot", mean_months=None, operator_short_share=0.27)
+    assert "년" not in screens.fact_tiles(h, demo=True)[0][2]
+    assert "1997" not in screens.story_title(h, demo=True)
+
+
+def test_floor_from_choice_and_label():
+    f = screens.floor_from_choice
+    assert f("1층", 4) == 1 and f("지하 1층", 4) == -1 and f("지하 2층 이하", 4) == -2
+    assert f("4층 이상", 7) == 7 and f("4층 이상", 99) == 20 and f(None, 4) == 1
+    assert screens.floor_label(-1) == "지하 1층" and screens.floor_label(3) == "3층"
+
+
+def test_floor_mismatch_only_for_building():
+    q = N(floor=5)
+    b = N(level="building", building_floors=(-1, 1, 2))
+    assert screens.floor_mismatch(N(history=b, query=q)) == (-1, 1, 2)
+    assert screens.floor_mismatch(N(history=b, query=N(floor=1))) == ()
+    assert screens.floor_mismatch(N(history=N(level="spot", building_floors=None), query=q)) == ()
+
+
+def test_open_list_when_several_open_businesses():
+    t = _clean(_run("노원로 여러가게"))
+    assert "같은 층 영업 중 가게 3곳" in t and "계약서 면적으로 확인" in t
+    assert "21㎡ 분식 · 교체 정보 없음" in t and "33㎡ 한식 · 운영자 교체 2번" in t and "58.5㎡ 카페 · 운영자 교체 없음" in t
+    g = _clean(_set_view(_run("노원로 여러가게"), tier="비회원"))
+    assert "33㎡ 한식" not in g  # 비회원은 목록 없음
+
+
+def test_year_text_same_year():
+    from app.screens import year_text
+    assert year_text({"kind": "op", "start": "2011", "end": "2011"}) == "2011년 안"
+    assert year_text({"kind": "op", "start": "2011", "end": "2015"}) == "2011~2015"
+
+
+def test_map_pick_demo_message_has_no_address(fake_map):
+    at = AppTest.from_function(_picker_script, default_timeout=30)
+    at.session_state["demo_mode"] = True
+    at.run()
+    fake_map["value"] = {"lat": 37.55, "lng": 127.0, "n": 1}
+    at.run()
+    assert not at.exception
+    msgs = [s.value for s in at.success]
+    assert msgs and all("가상로" not in m and "선택한 주소" not in m for m in msgs)
+    assert any("선택한 위치의 주소를 주소 칸에 입력했어요" in m for m in msgs)
+
+
+def test_operator_count_caption_member_and_guest():
+    note = screens.OPERATOR_COUNT_NOTE
+    member = _run("노원로 교체")
+    assert note in _clean(member)
+    assert note in _clean(_set_view(member, tier="비회원"))
+    assert note not in _clean(_run("노원로 1"))  # 운영자 수가 없으면 안 보인다
+
+
+def test_operator_count_caption_in_open_list():
+    t = _clean(_run("노원로 여러가게"))
+    assert screens.OPERATOR_COUNT_NOTE in t and "양도(권리금 거래)" not in t
+    assert "대표자 변경(양도·상속·법인 대표 변경 포함)" in t
+
+
+def test_question_caveat_fixed():
+    for at in (_run("노원로 1"), _set_view(_run("노원로 1"), tier="비회원")):
+        assert screens.QUESTION_CAVEAT in _text(at)
+    assert "개인 사정은 묻지 않아요" in screens.QUESTION_CAVEAT
+
+
+def test_trdar_unavailable_soft_info():
+    at = _run("노원로 상권없음")
+    assert not at.exception
+    assert any("동네 평균으로 보여 드려요" in i.value for i in at.info)
+    assert not any("동네 평균으로 보여 드려요" in w.value for w in at.warning)
+    assert "같은 조건" in _text(at)  # 결과 화면은 그대로

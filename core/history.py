@@ -5,7 +5,7 @@ from datetime import date
 
 import pandas as pd
 
-from .types import HistoryEntry, SpotHistory
+from .types import HistoryEntry, OpenBusiness, SpotHistory
 
 MONTH_DAYS = 30.44
 AREA_TOL = 0.15
@@ -37,6 +37,9 @@ def _op_str(v) -> str | None:
     if v is None or (not isinstance(v, str) and pd.isna(v)):
         return None
     return str(v)
+
+
+OPEN_LIST_MAX = 5  # 12/23: 영업 중 여러 곳이면 가게별 목록, 최대 5곳
 
 
 def _operator_fields(level: str, group: list[dict]) -> dict:
@@ -107,10 +110,14 @@ def _rec(row) -> dict:
     }
 
 
-def _overlap(closed: list[dict]) -> bool:
-    for i, a in enumerate(closed):
-        for b in closed[i + 1:]:
-            if a["open"] < b["close"] and b["open"] < a["close"]:
+def _overlap(recs: list[dict], today: date | None = None) -> bool:
+    """Any two records overlap in time. Open businesses end today (12/23: includes 2+ open)."""
+    today = today or date.today()
+    spans = [(r["open"], r["close"] if (not r["is_open"] and r["close"]) else today)
+             for r in recs if r["open"] and (r["is_open"] or r["close"])]
+    for i, (ao, ac) in enumerate(spans):
+        for bo, bc in spans[i + 1:]:
+            if ao < bc and bo < ac:
                 return True
     return False
 
@@ -133,6 +140,16 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
     floor_areas = None
     if level == "floor":
         floor_areas = tuple(sorted({round(r["area"], 1) for r in group if r["area"] is not None})[:5])
+    open_businesses = n_open = None
+    if level in ("spot", "floor") and len(opens) >= 2 and SHOW_OPERATOR_CHANGES:
+        n_open = len(opens)
+        open_businesses = tuple(
+            OpenBusiness(None if r["area"] is None else round(r["area"], 1), r["industry"],
+                         r["op_changes"] if r["op_info"] == "matched" and r["op_changes"] is not None else None)
+            for r in sorted(opens, key=lambda r: (r["area"] is None, r["area"] or 0))[:OPEN_LIST_MAX])
+    building_floors = None
+    if level == "building":
+        building_floors = tuple(sorted({int(f) for r in group for f in r["floors"]})[:8]) or None
     pool = [_months(r) for r in closed if MEAN_FROM <= r["open"].year <= MEAN_TO]
     entries = tuple(
         HistoryEntry(_label(i), r["industry"], f"{r['open']:%Y-%m}", f"{r['close']:%Y-%m}",
@@ -144,7 +161,8 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
         baseline_months=baseline,
         since_year=min(r["open"].year for r in closed) if closed else None,
         has_open_business=has_open, entries=entries, open_industry=open_industry,
-        floor_areas=floor_areas, **_operator_fields(level, group))
+        floor_areas=floor_areas, building_floors=building_floors, open_businesses=open_businesses,
+        n_open=n_open, **_operator_fields(level, group))
 
 
 def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: float,
@@ -165,8 +183,7 @@ def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: 
         unknown = [r for r in cands if r["area"] is None]
         # rule 2: only area-matched go to the unit; rule 3: overlap lowers to floor level.
         # 12/22: same-floor candidates never fall to building, even if no area matches.
-        closed_m = [r for r in matched if not r["is_open"] and r["close"]]
-        if matched and not _overlap(closed_m):
+        if matched and not _overlap(matched):
             return _summarize("spot", matched, baseline_months)
         return _summarize("floor", cands, baseline_months)
     # building level: same building, any floor

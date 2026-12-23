@@ -43,11 +43,14 @@ def test_run_dummy(art_env):
     assert r.sales.status == "ok" and r.sales.dong_name == "상계1동"
 
 
+LOC_NO_TRDAR = Location("노원구|상계로|99-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")  # 상권 밖
+
+
 def test_sales_statuses(art_env):
     q = SiteQuery("x", 1, 30.0, "중국식", False, "member")
-    assert run(q, LOC).sales.status == "too_few"
-    assert run(Q, Location(LOC.road_key, LOC.jibun_key, "노원구", None, None)).sales.status == "unmapped"
-    assert run(Q, Location(LOC.road_key, LOC.jibun_key, "노원구", "99999999", None)).sales.status == "no_sales"
+    assert run(q, LOC_NO_TRDAR).sales.status == "too_few"
+    assert run(Q, Location(LOC_NO_TRDAR.road_key, LOC.jibun_key, "노원구", None, None)).sales.status == "unmapped"
+    assert run(Q, Location(LOC_NO_TRDAR.road_key, LOC.jibun_key, "노원구", "99999999", None)).sales.status == "no_sales"
 
 
 def test_apply_tier_guest_hides_and_numbers_same(art_env):
@@ -76,13 +79,58 @@ def test_report_member_vs_guest_and_demo(art_env):
     assert [s.key for s in m.sections] == ["cohort", "risk", "history", "questions", "sales", "links", "notice"]
     assert "sales" not in [s.key for s in g.sections]
     hist = next(s for s in m.sections if s.key == "history")
-    assert "3번 바뀜" in hist.lines[0]
+    assert "폐업 3곳" in hist.lines[0]
     assert any("운영자가 4번(확실 3번) 바뀌었습니다" in l for l in hist.lines[1:])
     assert any("구분하지 못합니다" in l for l in hist.lines[1:])
     assert "https://golmok.seoul.go.kr" in text_of(m) and "상계1동" in text_of(m)
     demo = text_of(render_report(apply_tier(full, "member"), True))
-    assert "상계1동" not in demo and "노원구의 이 행정동" in demo
+    assert "상계1동" not in demo and "노원구의 이 동" in demo
     assert "노원구 상계로, 1층" in demo
+
+
+def test_guest_hidden_fields_exact(art_env):
+    from dataclasses import replace
+    full = run(Q, LOC)
+    full = replace(full, history=replace(full.history, operator_sure=(True, False), n_operator_changes_sure=1,
+                                         operator_years=(2010, 2015, 2020), n_operator_changes=2))
+    g = apply_tier(full, "guest")
+
+    def none_fields(obj):
+        return {f.name for f in fields(obj) if getattr(obj, f.name) is None}
+
+    for name in ("cohort", "risk", "history"):
+        newly = none_fields(getattr(g, name)) - none_fields(getattr(full, name))
+        expect = {"cohort": {"survival", "timing", "by_area"}, "risk": {"factors"},
+                  "history": {"entries", "operator_sure", "n_operator_changes_sure"}}[name]
+        # only fields that were populated in full can become newly hidden
+        assert newly <= expect
+        for f in expect:
+            assert getattr(g, name).__dict__[f] is None
+    assert full.history.operator_sure is not None
+    for f in ("n_operator_changes", "operator_years", "operator_tenures",
+              "operator_short_share", "open_industry"):
+        assert getattr(g.history, f) == getattr(full.history, f)
+    assert (g.cohort.rate_2y, g.risk.grade) == (full.cohort.rate_2y, full.risk.grade)
+    assert g.sales is None and len(g.questions) == 1
+
+
+def test_guest_report_minimal(art_env):
+    full = run(Q, LOC)
+    g = render_report(apply_tier(full, "guest"))
+    keys = [s.key for s in g.sections]
+    assert "sales" not in keys
+    assert len(next(s for s in g.sections if s.key == "questions").lines) == 1
+    assert len(next(s for s in g.sections if s.key == "history").lines) == 1
+    assert not g.downloadable
+
+
+def test_demo_address_no_lot_or_dong(art_env):
+    full = run(Q, LOC)
+    for tier in ("member", "guest"):
+        demo = text_of(render_report(apply_tier(full, tier), True))
+        assert "노원구 상계로, 1층" in demo
+        assert "상계로 12" not in demo and "상계1동" not in demo and "상계동" not in demo
+    assert "노원구의 이 동" in text_of(render_report(apply_tier(full, "member"), True))
 
 
 def test_no_business_name_or_raw_address(art_env):
@@ -119,8 +167,8 @@ def test_model_failure_partial(art_env, tmp_path, monkeypatch):
 
 def test_sales_failure_partial(art_env, tmp_path, monkeypatch):
     _broken_copy(art_env, tmp_path, monkeypatch, "sales_dong.parquet", remove=True)
-    r = run(Q, LOC)
-    assert r.sales.status == "error" and r.risk is not None
+    r = run(Q, LOC_NO_TRDAR)
+    assert r.sales.status == "error" and r.risk is not None and "sales_load_failed" in r.errors
 
 
 @pytest.mark.parametrize("victim", ["spots.parquet", "cohort_table.parquet"])
@@ -131,7 +179,7 @@ def test_core_artifact_failure_raises(art_env, tmp_path, monkeypatch, victim):
 
 
 def test_env_vars_whitelist():
-    allowed = {"KAKAO_REST_KEY", "GROQ_API_KEY", "KAKAO_JS_KEY", "SITE_DATA_DIR"}
+    allowed = {"KAKAO_REST_KEY", "GROQ_API_KEY", "KAKAO_JS_KEY", "SITE_DATA_DIR", "GROQ_MODEL"}
     src = "\n".join(p.read_text(encoding="utf-8") for p in Path(artifacts.__file__).parent.glob("*.py"))
     names = set(re.findall(r"environ(?:\.get)?[\[\(]\s*[\"']([A-Za-z_]+)[\"']", src))
     names |= set(re.findall(r"getenv\(\s*[\"']([A-Za-z_]+)[\"']", src))
@@ -167,3 +215,44 @@ def test_by_area_small_empty_underground():
 def test_report_has_no_label(art_env):
     t = text_of(render_report(run(Q, LOC)))
     assert "업소 A" not in t and "업소 B" not in t
+
+
+def test_sales_seoul_compare_and_few_stores():
+    import pandas as pd
+    from core import sales as sm
+    from core.pipeline import seoul_compare
+    df = pd.DataFrame({"dong_code": ["a", "b", "c", "d"], "dong_name": ["가", "나", "다", "라"],
+                       "industry": ["일식"] * 4, "monthly_sales_per_store": [10e6, 20e6, 30e6, 40e6],
+                       "min_stores": [4, 10, 10, 2], "period": ["2025Q3~2026Q2"] * 4})
+    s = sm.lookup(df, "c", "다", "일식")
+    assert s.status == "ok" and s.n_stores == 10 and s.seoul_median == 20e6 and (s.seoul_rank, s.seoul_n) == (1, 3)
+    assert seoul_compare(s, "일식") == "서울 일식 동네 중간값은 약 2,000만 원이고, 이 동은 상위 33%입니다."
+    few = sm.lookup(df, "a", "가", "일식")
+    assert few.status == "ok" and few.n_stores == 4
+    assert seoul_compare(few, "일식").endswith("하위 33%입니다.")  # lowest of 3
+    assert sm.lookup(df, "d", "라", "일식").status == "too_few"
+
+
+def test_trdar_unavailable_in_errors(art_env, tmp_path, monkeypatch):
+    _broken_copy(art_env, tmp_path, monkeypatch, "sales_trdar.parquet", remove=True)
+    r = run(Q, LOC)
+    assert "trdar_unavailable" in r.errors and r.sales.unit == "dong" and r.risk is not None
+
+
+def test_sklearn_version_mismatch_is_model_load_failed(art_env, monkeypatch, caplog):
+    import json
+    import sklearn
+    d = art_env
+    meta = json.loads((d / "model_meta.json").read_text(encoding="utf-8"))
+    major, minor = sklearn.__version__.split(".")[:2]
+    meta["sklearn_version"] = f"{major}.{int(minor) + 1}.0"
+    (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    artifacts._cached.cache_clear()
+    with caplog.at_level("WARNING"):
+        a = artifacts.load_artifacts(d)
+    assert "model_load_failed" in a.errors and a.model is None
+    assert meta["sklearn_version"] in caplog.text and sklearn.__version__ in caplog.text
+    # patch version difference only is fine
+    meta["sklearn_version"] = f"{major}.{minor}.99"
+    (d / "model_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    assert "model_load_failed" not in artifacts.load_artifacts(d).errors

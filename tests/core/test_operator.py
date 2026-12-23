@@ -122,13 +122,13 @@ def H(**kw):
 
 def test_report_sentence_and_note():
     t = _text(H())
-    assert "이 호실에서 업소 2곳이 문을 닫았고, 지금 인허가로 운영자가 4번(확실 2번) 바뀌었습니다." in t
+    assert "이 호실에서 업소 2곳이 문을 닫았고, 지금 영업 신고로 운영자가 4번(확실 2번) 바뀌었습니다." in t
     assert "1~3년" in t and OPERATOR_NOTE in t
 
 
 def test_report_zero_parts_omitted():
     t = _text(H(n_closed=0, n_operator_changes=2, n_operator_changes_sure=0, operator_tenure_bin=None))
-    assert "지금 인허가로 운영자가 2번 바뀌었습니다." in t and "(확실" not in t and "업소 0곳" not in t
+    assert "지금 영업 신고로 운영자가 2번 바뀌었습니다." in t and "(확실" not in t and "업소 0곳" not in t
     assert OPERATOR_NOTE in t
     t = _text(H(n_operator_changes=0, n_operator_changes_sure=0, operator_tenure_bin=None))
     assert "바뀐 기록은 없습니다" in t and OPERATOR_NOTE not in t
@@ -149,7 +149,7 @@ def test_report_no_dates_names_permits():
 def test_question1_template():
     q = build_questions(H(n_closed=2), "한식")[0]
     assert q.rule == 1 and q.text.startswith(
-        "이 호실에서 업소 2곳이 문을 닫았고, 지금 인허가로 운영자가 4번 바뀌었습니다. 바뀐 이유")
+        "이 호실에서 업소 2곳이 문을 닫았고, 지금 영업 신고로 운영자가 4번 바뀌었습니다. 바뀐 이유")
     q = build_questions(H(n_closed=0, n_operator_changes=2, has_open_business=False), "한식")[0]
     assert q.rule == 1 and "문을 닫았" not in q.text and "운영자가 2번 바뀌었습니다." in q.text
     q = build_questions(H(n_closed=2, n_operator_changes=None, has_open_business=False, operator_info="none"), "한식")[0]
@@ -175,7 +175,7 @@ def test_open_industry_only_for_single_open_spot():
 # ---- 12/22 floor judgement supplement ---------------------------------------
 
 def test_floor_when_area_mismatch_not_building():
-    # 후암로 case: floor 1 candidates exist but none near 30 sqm -> floor, not building
+    # spot-miss case: floor 1 candidates exist but none near 30 sqm -> floor, not building
     d = df([([1], 58.18, "중국식", D(2015, 1, 1), None), ([1], 40.0, "한식", D(2000, 1, 1), D(2010, 1, 1)),
             ([2], 30.0, "한식", D(1988, 6, 1), D(2023, 4, 1))],
            {0: ("matched", 3, 2, "1to3y")})
@@ -226,7 +226,7 @@ def test_floor_switch_off(monkeypatch):
 def test_report_floor_sentences():
     t = _text(H(level="floor", n_closed=3, operator_scope="floor", floor_areas=(58.2,)))
     assert "같은 층 이력: 폐업 기록 3곳" in t and "호실을 확정하지 못했습니다." in t
-    assert "같은 층 영업 중 업소는 지금 인허가로 운영자가 4번(확실 2번) 바뀌었습니다." in t
+    assert "같은 층 영업 중 업소는 지금 영업 신고로 운영자가 4번(확실 2번) 바뀌었습니다." in t
     assert OPERATOR_NOTE in t
     assert ("같은 층 기록 면적: 58.2㎡. 면적이 다르면 같은 호실로 보지 않습니다. "
             "계약서 면적을 확인하세요.") in t
@@ -247,13 +247,13 @@ def test_floor_question1_not_asked():
 
 
 def test_building_sole_open_license_fills_fields():
-    # 북촌로2길 14 case: the building's only record is one open license without floor info
+    # sole-license case: the building's only record is one open license without floor info
     h = jd(df([([], 81.2, "일식", D(1997, 9, 23), None)], {0: ("matched", 5, 4, "ge3y")}))
     assert h.level == "building" and h.operator_scope == "building"
     assert h.n_operator_changes == 5 and h.n_operator_changes_sure == 4 and h.open_industry == "일식"
     t = _text(H(level="building", n_closed=0, operator_scope="building", n_operator_changes=5,
                 n_operator_changes_sure=4))
-    assert "유일한 음식점 인허가(층 기록 없음)는 지금 인허가로 운영자가 5번(확실 4번)" in t
+    assert "유일한 음식점 영업 신고(층 기록 없음)는 지금 신고로 운영자가 5번(확실 4번)" in t
 
 
 def test_building_with_other_records_not_filled():
