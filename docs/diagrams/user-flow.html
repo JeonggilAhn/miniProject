@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>사용자 흐름: 계약 전 자리 확인</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Geist','Noto Sans KR','Malgun Gothic',sans-serif;background:#F4F8F8;color:#1B2A2C;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:3rem 2rem}
+.frame{max-width:1280px;width:100%}
+.diagram-container{width:100%;overflow-x:auto}
+.eyebrow{font-family:'Geist Mono',ui-monospace,monospace;font-size:.66rem;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:#5B6B6D;margin-bottom:.5rem}
+h1{font-family:'Instrument Serif','Noto Serif KR',serif;font-size:2rem;font-weight:400;letter-spacing:-.02em;line-height:1.15;margin-bottom:1.5rem}
+svg{width:100%;min-width:1280px;display:block}
+@media print{.diagram-container{overflow-x:visible} svg{min-width:0}}
+</style>
+</head>
+<body>
+<div class="frame">
+<p class="eyebrow">Steps · 이 자리, 괜찮을까?</p>
+<h1>사용자 흐름: 계약 전 자리 확인</h1>
+<div class="diagram-container">
+<svg viewBox="0 0 1280 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="user-flow-title user-flow-desc">
+<title id="user-flow-title">사용자 흐름: 계약 전 자리 확인</title>
+<desc id="user-flow-desc">주소와 조건을 넣으면 같은 조건 실측치, 호실 이력, 확인 질문을 거쳐 계약 전 노트를 저장하는 다섯 단계.</desc>
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5B6B6D"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1F6F75"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#F4F8F8"/>
+<g aria-hidden="true">
+<rect x="80" y="140" width="224" height="48" fill="rgba(27,42,44,0.05)" data-role="rail" data-step="input" data-index="1"/>
+<rect x="304" y="140" width="224" height="48" fill="rgba(31,111,117,0.08)" data-role="rail" data-step="cohort" data-index="2" data-focal="true"/>
+<line x1="304" y1="140" x2="528" y2="140" stroke="#1F6F75" stroke-width="1"/><line x1="304" y1="188" x2="528" y2="188" stroke="#1F6F75" stroke-width="1"/>
+<rect x="528" y="140" width="224" height="48" fill="rgba(27,42,44,0.05)" data-role="rail" data-step="history" data-index="3"/>
+<rect x="752" y="140" width="224" height="48" fill="rgba(27,42,44,0.09)" data-role="rail" data-step="questions" data-index="4"/>
+<rect x="976" y="140" width="224" height="48" fill="rgba(27,42,44,0.05)" data-role="rail" data-step="note" data-index="5"/>
+</g>
+<g font-family="'Geist Mono',ui-monospace,monospace" font-size="8" font-weight="600" letter-spacing="0.14em" text-anchor="middle">
+<text x="192" y="64" fill="#5B6B6D" data-role="number" data-step="input">01</text>
+<text x="416" y="64" fill="#1F6F75" data-role="number" data-step="cohort">02</text>
+<text x="640" y="64" fill="#5B6B6D" data-role="number" data-step="history">03</text>
+<text x="864" y="64" fill="#5B6B6D" data-role="number" data-step="questions">04</text>
+<text x="1088" y="64" fill="#5B6B6D" data-role="number" data-step="note">05</text>
+</g>
+<g aria-hidden="true" fill="#F4F8F8" stroke-width="1">
+<circle cx="192" cy="164" r="36" stroke="#1B2A2C" data-role="medallion" data-step="input"/>
+<circle cx="416" cy="164" r="36" stroke="none"/>
+<circle cx="416" cy="164" r="36" fill="rgba(31,111,117,0.08)" stroke="#1F6F75" data-role="medallion" data-step="cohort" data-focal="true"/>
+<circle cx="640" cy="164" r="36" stroke="#1B2A2C" data-role="medallion" data-step="history"/>
+<circle cx="864" cy="164" r="36" stroke="#1B2A2C" data-role="medallion" data-step="questions"/>
+<circle cx="1088" cy="164" r="36" stroke="#1B2A2C" data-role="medallion" data-step="note"/>
+</g>
+<line x1="192" y1="84" x2="192" y2="120" stroke="#C9D9DA" stroke-width="1"/>
+<g aria-hidden="true" transform="translate(180,152)" fill="none" stroke="#1B2A2C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></g>
+<text x="192" y="260" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">주소·조건 입력</text>
+<text x="192" y="288" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">주소, 층, 업종, 면적, 가맹</text>
+<text x="192" y="308" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">지도 클릭으로도 선택</text>
+<line x1="416" y1="84" x2="416" y2="120" stroke="#1F6F75" stroke-width="1"/>
+<g aria-hidden="true" transform="translate(404,152)" fill="none" stroke="#1F6F75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0" /><path d="M4 6v6a8 3 0 0 0 16 0v-6" /><path d="M4 12v6a8 3 0 0 0 16 0v-6" /></g>
+<text x="416" y="260" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1F6F75">같은 조건 실측치</text>
+<text x="416" y="288" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">같은 조건 업소의</text>
+<text x="416" y="308" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">2년 내 실제 폐업률·등급</text>
+<line x1="640" y1="84" x2="640" y2="120" stroke="#C9D9DA" stroke-width="1"/>
+<g aria-hidden="true" transform="translate(628,152)" fill="none" stroke="#1B2A2C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" /></g>
+<text x="640" y="260" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">호실 이력</text>
+<text x="640" y="288" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">폐업 업소·운영자 교체</text>
+<text x="640" y="308" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">업종·기간 타임라인</text>
+<line x1="864" y1="84" x2="864" y2="120" stroke="#C9D9DA" stroke-width="1"/>
+<g aria-hidden="true" transform="translate(852,152)" fill="none" stroke="#1B2A2C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0" /><path d="M12 16h.01" /></g>
+<text x="864" y="260" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">계약 전 확인 질문</text>
+<text x="864" y="288" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">이력에 맞춘 질문</text>
+<text x="864" y="308" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">최대 4개</text>
+<line x1="1088" y1="84" x2="1088" y2="120" stroke="#C9D9DA" stroke-width="1"/>
+<g aria-hidden="true" transform="translate(1076,152)" fill="none" stroke="#1B2A2C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /></g>
+<text x="1088" y="260" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">노트 저장</text>
+<text x="1088" y="288" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">질문과 근거 수치를</text>
+<text x="1088" y="308" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">파일로 내려받기</text>
+</svg>
+</div>
+</div>
+</body>
+</html>

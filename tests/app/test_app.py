@@ -1,0 +1,673 @@
+import pathlib
+import re
+from types import SimpleNamespace as N
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from app import backend_adapter, screens
+from app.screens import esc
+
+
+def _run(address, floor=1, area=30.0, industry="호프·치킨", franchise="아니오", at=None):
+    if at is None:
+        at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert not at.exception
+    at.text_input(key="addr_input").set_value(address)
+    at.number_input(key="floor_input").set_value(floor)
+    at.number_input(key="area_input").set_value(area)
+    at.pills(key="industry_pill").set_value(industry)
+    at.segmented_control(key="franchise_btn").set_value(franchise)
+    at.button(key="submit_btn").click().run()
+    return at
+
+
+def _has_button(at, key):
+    return any(b.key == key for b in at.button)
+
+
+def _text(at):
+    parts = [m.value for m in at.markdown] + [c.value for c in at.caption]
+    parts += [w.value for w in at.warning] + [i.value for i in at.info] + [e.value for e in at.error]
+    return "\n".join(parts)
+
+
+def _clean(at):
+    return _text(at).replace(chr(92), "")
+
+
+def test_first_screen():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert not at.exception
+    t = _text(at)
+    assert "카카오로 전송" in t and "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
+    assert not _has_button(at, "edit_btn")  # 첫 화면은 입력 카드가 펼쳐져 있다
+
+
+def test_normal():
+    at = _run("노원로 1")
+    assert not at.exception
+    t = _clean(at)
+    assert "2,039곳" in t and "28.0%" in t and "높음" in t
+    assert len(at.get("vega_lite_chart")) == 3  # 면적별, 생존 곡선, 폐업 시기 (픽토그램은 아이콘)
+    assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
+    assert "2017~2017" in t and "6개월 영업하고 문을 닫았어요" in t
+    assert "평균 8.4개월 영업" in t and "3번 바뀜, 평균 8.4개월" in t
+    assert "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
+    assert "매출" not in t
+
+
+def test_no_history():
+    at = _run("노원로 이력없음")
+    assert not at.exception
+    t = _clean(at)
+    assert "기록된 음식점·카페 이력이 없습니다" in t and "이 자리의 음식점·카페 기록을 찾지 못했어요" in t
+    assert "2,039" in t
+    assert "이 자리를 거쳐 간 가게" not in t
+
+
+def test_partial_failure():
+    at = _run("노원로 부분실패")
+    assert not at.exception
+    t = _text(at)
+    assert "위험 등급을 불러오지 못했습니다" in t
+    assert "2,039" in t and "참고 등급" not in t
+
+
+def test_not_found_and_bad_input():
+    at = _run("노원로 못찾음")
+    assert not at.exception and "주소를 찾지 못했습니다" in _text(at)
+    assert not _has_button(at, "edit_btn")  # 실패하면 입력 카드가 그대로 열려 있다
+    at = _run("노원로 서울밖")
+    assert "서울 밖" in _text(at)
+    at = _run("")
+    assert "주소를 입력" in _text(at)
+    at = _run("노원로 1", floor=0)
+    assert "층은" in _text(at)
+
+
+def test_artifact_error():
+    at = _run("노원로 빌드안함")
+    assert not at.exception and "analysis.build" in _text(at)
+
+
+def test_small_sample():
+    at = _run("노원로 표본")
+    t = _clean(at)
+    assert "참고용(표본 부족)" in t and "같은 조건 표본이 부족해요" in t and "이 조건이면" not in t
+
+
+def test_cohort_missing(monkeypatch):
+    from app import fake_result
+    orig = fake_result.run
+    monkeypatch.setattr(fake_result, "run", lambda q, l: (lambda r: r.__class__(
+        r.query, r.location, None, r.risk, r.history, r.questions, r.sales, r.errors, r.tier))(orig(q, l)))
+    monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
+    at = _run("노원로 1")
+    assert not at.exception and "같은 조건 실측치를 불러오지 못했어요" in _text(at)
+
+
+def test_pills_and_franchise_passed_through():
+    at = _run("노원로 1", industry="카페", franchise="예")
+    assert at.pills(key="industry_pill").value == "카페" and at.segmented_control(key="franchise_btn").value == "예"
+    assert "카페" in _text(at)  # 가짜 결과가 고른 업종을 그대로 되돌려 줌
+    o = backend_adapter.analyze({"address": "a", "floor": 1, "area": 30.0, "industry": None, "franchise": True})
+    assert o.code == "unknown_industry"
+    o = backend_adapter.analyze({"address": "a", "floor": 1, "area": 30.0, "industry": "카페", "franchise": None})
+    assert o.code == "bad_franchise"
+
+
+def test_operator_fields_shown_and_hidden():
+    t = _clean(_run("노원로 교체"))
+    assert "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
+    assert "양도(권리금 거래)" in t
+    assert "6번 바뀌었어요" not in t
+    t = _clean(_run("노원로 교체 영업중"))
+    assert "지금은 중국식집이 영업하고 있어요" in t and "이 자리를 거쳐 간 가게" in t
+    t = _clean(_run("노원로 1"))
+    assert "가게를 넘긴 기록" not in t and "운영자가 4번" not in t
+
+
+def test_divergence_note_and_chip():
+    t = _clean(_run("노원로 1"))
+    assert screens.DIVERGENCE_SHORT not in t  # 히어로 캡션은 없앰, 이유는 더 알아보기에
+    assert "참고 등급: 높음 · 실측과 다른 이유는 더 알아보기" in t
+    assert "등급과 실측치가 다른 이유" in t
+    assert "판단은 실측치를 먼저 보세요" in t and "가맹점이 아니라는 조건" in t  # 이유 후보는 더 알아보기
+
+
+def test_chip_without_divergence(monkeypatch):
+    from dataclasses import replace
+    from app import fake_result
+    orig = fake_result.run
+    monkeypatch.setattr(fake_result, "run", lambda q, l: (lambda r: replace(
+        r, risk=replace(r.risk, divergence=None)))(orig(q, l)))
+    monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
+    t = _clean(_run("노원로 1"))
+    assert "참고 등급: 높음" in t and "실측과 다른 이유" not in t and screens.DIVERGENCE_SHORT not in t
+
+
+def _map_script():
+    from app import screens
+    ok = screens.apply_map_click(37.55, 127.0)
+    import streamlit as st
+    st.write("OK" if ok else "FAIL")
+    screens.render_form()
+
+
+def test_map_click_fills_address():
+    at = AppTest.from_function(_map_script, default_timeout=30).run()
+    assert not at.exception
+    assert at.text_input(key="addr_input").value == "서울특별시 노원구 가상로 1"
+    assert at.markdown[0].value == "OK"
+
+
+def _map_out_script():
+    from app import screens
+    import streamlit as st
+    screens.apply_map_click(35.0, 127.0)
+    st.write(st.session_state["map_msg"][1])
+    screens.render_form()
+
+
+def test_map_click_outside_seoul():
+    at = AppTest.from_function(_map_out_script, default_timeout=30).run()
+    assert "서울 밖" in at.markdown[0].value and at.text_input(key="addr_input").value == ""
+
+
+def test_pick_point_adapter():
+    r = backend_adapter.pick_point(37.55, 127.0)
+    assert r.status == "ok" and r.address
+    assert backend_adapter.pick_point(35.0, 127.0).code == "outside_seoul"
+    r = backend_adapter.pick_point("x", None)
+    assert r.status == "input_error" and r.code == "invalid_coord"
+    assert backend_adapter.MAP_AVAILABLE
+
+
+def test_adapter_never_raises():
+    o = backend_adapter.analyze({"address": "x" * 500})
+    assert o.status == "input_error"
+    assert backend_adapter.analyze({}).status == "input_error"
+
+
+def test_escape():
+    assert "<" not in re.sub(r"\<", "", esc("<script>*a*</script>"))
+
+
+# ---- 카카오맵 ----
+INDEX_HTML = pathlib.Path(__file__).resolve().parents[2] / "app" / "kakao_map" / "index.html"
+
+
+def _picker_script():
+    from app import screens as s
+    import streamlit as st
+    s.render_map_picker()
+    s.render_form()
+    st.write(f"addr={st.session_state.get('addr_input', '')}")
+
+
+@pytest.fixture
+def fake_map(monkeypatch):
+    """키 있음 + 컴포넌트 호출을 기록하고 settable 값을 돌려주는 가짜."""
+    state = {"calls": [], "value": None}
+    monkeypatch.setitem(backend_adapter._FUNCS, "map_js_key", lambda: "TESTKEY")
+
+    def fake(**kw):
+        state["calls"].append(kw)
+        return state["value"]
+
+    monkeypatch.setattr(screens, "_map_component", fake)
+    return state
+
+
+def test_no_js_key_shows_guide():
+    at = AppTest.from_function(_picker_script, default_timeout=30).run()
+    assert not at.exception
+    t = "\n".join(i.value for i in at.info)
+    assert "주소를 직접 입력" in t and "KAKAO_JS_KEY" not in t and "8501" not in t
+
+
+def test_first_screen_without_key_has_notice():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert not at.exception and "주소를 직접 입력" in "\n".join(i.value for i in at.info)
+    assert len(at.toggle) == 0  # 지도를 쓸 수 없으면 토글 대신 안내만
+
+
+def test_map_toggle_default_off_and_on(fake_map):
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert not at.exception
+    assert at.toggle(key="map_on").value is False and fake_map["calls"] == []
+    at.toggle(key="map_on").set_value(True).run()
+    assert not at.exception and len(fake_map["calls"]) == 1
+
+
+def test_search_location_passed_to_map(fake_map):
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    at.toggle(key="map_on").set_value(True).run()
+    _run("노원로 1", at=at)
+    assert not at.exception
+    assert at.session_state["map_marker"] == (37.6542, 127.0568)
+    at.button(key="edit_btn").click().run()  # 입력 카드를 다시 열면 지도가 새 위치로 그려진다
+    sent = fake_map["calls"][-1]
+    assert sent["marker"] == [37.6542, 127.0568] and sent["center"] == [37.6542, 127.0568]
+
+
+def test_map_args_only_numbers_and_key():
+    a = screens.map_args("K", (37.6, 127.0), (37.61, 127.01))
+    assert set(a) == {"js_key", "center", "level", "marker", "bounds", "height"}
+    assert all(isinstance(x, float) for x in a["center"] + a["marker"])
+    assert 280 <= a["height"] <= 320
+    b = screens.map_args("K", None, (35.0, 127.0))  # 서울 밖 좌표는 버림
+    assert b["marker"] is None and b["center"] == list(screens.SEOUL_CENTER)
+
+
+def test_in_seoul():
+    assert screens.in_seoul(37.55, 127.0)
+    for bad in [(35.0, 127.0), (37.55, 128.0), ("a", 127.0), (None, None), (True, 127.0), (float("nan"), 127.0)]:
+        assert not screens.in_seoul(*bad)
+
+
+def test_click_value_fills_address_once(fake_map):
+    at = AppTest.from_function(_picker_script, default_timeout=30).run()
+    fake_map["value"] = {"lat": 37.55, "lng": 127.0, "n": 1}
+    at.run()
+    assert not at.exception
+    assert at.text_input(key="addr_input").value == "서울특별시 노원구 가상로 1"
+    assert any("선택한 주소" in s.value and "주소 칸에 입력했습니다" in s.value and "왼쪽" not in s.value
+               for s in at.success)
+    n = len(fake_map["calls"])
+    at.text_input(key="addr_input").set_value("직접 고침")
+    at.run()  # 같은 값이 다시 와도 주소 칸을 덮어쓰지 않는다
+    assert at.text_input(key="addr_input").value == "직접 고침"
+    assert len(fake_map["calls"]) == n + 1
+    fake_map["value"] = {"lat": 37.55, "lng": 127.0, "n": 2}  # 새 클릭
+    at.run()
+    assert at.text_input(key="addr_input").value == "서울특별시 노원구 가상로 1"
+
+
+def test_click_outside_seoul_ignored(fake_map):
+    at = AppTest.from_function(_picker_script, default_timeout=30).run()
+    fake_map["value"] = {"lat": 35.0, "lng": 127.0, "n": 1}
+    at.run()
+    assert not at.exception and at.text_input(key="addr_input").value == ""
+    assert any("서울 밖" in w.value for w in at.warning)
+    fake_map["value"] = {"lat": "x", "lng": None, "n": 2}
+    at.run()
+    assert not at.exception and at.text_input(key="addr_input").value == ""
+
+
+def test_component_failure_does_not_stop(monkeypatch):
+    monkeypatch.setitem(backend_adapter._FUNCS, "map_js_key", lambda: "K")
+
+    def boom(**kw):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(screens, "_map_component", boom)
+    at = AppTest.from_function(_picker_script, default_timeout=30).run()
+    assert not at.exception and any("지도를 표시하지 못했습니다" in i.value for i in at.info)
+
+
+def test_index_html_static_checks():
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert "innerHTML" not in html and "outerHTML" not in html and "document.write" not in html
+    assert not re.search(r"appkey=[0-9a-fA-F]{16,}", html)
+    assert not re.search(r"['\"][0-9a-f]{32}['\"]", html)
+    for token in ("streamlit:componentReady", "streamlit:render", "streamlit:setComponentValue",
+                  "streamlit:setFrameHeight", "autoload=false", "setMaxLevel", "args.js_key"):
+        assert token in html
+
+
+def test_no_folium_and_no_sidebar_left():
+    root = pathlib.Path(__file__).resolve().parents[2] / "app"
+    for p in root.glob("*.py"):
+        s = p.read_text(encoding="utf-8")
+        assert "folium" not in s and "OpenStreetMap" not in s
+        assert "unsafe_allow_html=" not in s
+        assert "st.sidebar" not in s and "with st.sidebar" not in s
+
+
+# ---- 이전 결과 경고·근거 문구·출처 ----
+def test_stale_address_warning_and_clear():
+    at = _run("노원로 1")
+    assert not any("주소가 바뀌었습니다" in w.value for w in at.warning)
+    at.session_state["addr_input"] = "서울특별시 노원구 가상로 9"  # 지도 클릭이 칸을 채운 상황
+    at.run()
+    assert not at.exception
+    ws = [w.value for w in at.warning if "주소가 바뀌었습니다" in w.value]
+    assert ws and "이전 주소(노원로 1)" in ws[0] and "분석을 다시 눌러 주세요" in ws[0]
+    assert "2,039곳" in _clean(at)  # 이전 결과는 그대로
+    at.button(key="submit_btn").click().run()  # 다시 분석
+    assert not any("바뀌었습니다" in w.value for w in at.warning)
+    assert "last_addr" in at.session_state and isinstance(at.session_state["last_addr"], str)
+
+
+def test_stale_condition_warning():
+    at = _run("노원로 1")
+    at.session_state["industry_pill"] = "카페"
+    at.run()
+    assert any("입력 조건이 바뀌었습니다" in w.value for w in at.warning)
+
+
+def test_basis_and_sources():
+    t = _clean(_run("노원로 1"))
+    assert "업종·면적·층이 같은 가게 2,039곳 기준 (주소와 무관)" in t
+    for s in ("행정안전부 지방행정인허가", "우리마을가게 상권분석서비스", "15145167", "CC BY 4.0", "카카오"):
+        assert s in t
+    first = _text(AppTest.from_file("app/main.py", default_timeout=30).run())
+    assert "CC BY 4.0" in first
+
+
+# ---- 요약 카드 ----
+def test_friendly_ratio():
+    assert screens.friendly_ratio(0.245) == "4곳 중 1곳"
+    assert screens.friendly_ratio(0.28) == "10곳 중 3곳"
+    assert screens.friendly_ratio(0.04) == "10곳 중 1곳 미만"
+    assert screens.friendly_ratio(0.335) == "3곳 중 1곳"
+    assert screens.friendly_ratio(0.5) == "2곳 중 1곳"
+    assert screens.friendly_ratio(0.1) == "10곳 중 1곳"
+    assert screens.friendly_ratio(0.37) == "10곳 중 4곳"
+
+
+def test_hero_headline_and_numbers():
+    t = _clean(_run("노원로 1"))
+    assert "비슷한 가게들의 2년 기록" in t
+    assert "이 조건이면 10곳 중 3곳이 2년 안에 문을 닫았어요" in t
+    assert "같은 조건 2년 내 폐업률" in t and "28.0%" in t
+    assert "서울 호프·치킨 전체 평균(23.5%)보다 4.5%p 높아요" in t
+    assert "카페" in _clean(_run("노원로 1", industry="카페"))
+
+
+def test_hero_friendly_one_in_n(monkeypatch):
+    from dataclasses import replace
+    from app import fake_result
+    orig = fake_result.run
+    monkeypatch.setattr(fake_result, "run", lambda q, l: (lambda r: replace(
+        r, cohort=replace(r.cohort, rate_2y=0.245)))(orig(q, l)))
+    monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
+    t = _clean(_run("노원로 1"))
+    assert "4곳 중 1곳이 2년 안에" in t and "1.0%p 높아요" in t and "24.5%" in t
+
+
+def test_pictogram_cells():
+    def states(rate):
+        return screens.pictogram_states(rate)
+    assert states(0.245) == ["full"] * 2 + ["part"] + ["empty"] * 7
+    assert states(0.28) == ["full"] * 2 + ["part"] + ["empty"] * 7
+    assert states(0.22) == ["full"] * 2 + ["empty"] * 8  # 나머지 0.2 < 0.25
+    assert states(0.0) == ["empty"] * 10
+
+
+def test_by_area_shown_and_hidden(monkeypatch):
+    t = _text(_run("노원로 1"))
+    assert "면적이 다르면? (과거 실측)" in t
+    from app import fake_result
+    orig = fake_result.run
+    monkeypatch.setattr(fake_result, "run", lambda q, l: (lambda r: r.__class__(
+        r.query, r.location, __import__("dataclasses").replace(r.cohort, by_area=None),
+        r.risk, r.history, r.questions, r.sales, r.errors, r.tier))(orig(q, l)))
+    monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
+    at = _run("노원로 1")
+    assert not at.exception and "면적이 다르면?" not in _text(at)
+    assert len(at.get("vega_lite_chart")) == 2
+
+
+def test_download_and_checkboxes():
+    at = _run("노원로 1")
+    assert len(at.get("download_button")) == 1
+    assert [c.label for c in at.checkbox] == list(screens.CHECK_ITEMS)
+    at.checkbox[0].check().run()
+    assert not at.exception and at.checkbox[0].value is True
+    assert "계약 전에 꼭 물어볼 것" in _text(at)
+
+
+def test_note_markdown():
+    o = backend_adapter.analyze({"address": "노원로 1", "floor": 1, "area": 30.0, "industry": "카페", "franchise": False})
+    md = screens.note_markdown(o.report)
+    assert "계약 전 확인 질문" in md and "업소 A" not in md
+
+
+def test_factor_line():
+    t = _text(_run("노원로 1"))
+    assert "등급을 올림: 가맹 아님·면적" in t
+    r = N(factors=(N(feature="floor", contribution=-0.1),))
+    assert screens.factor_summary(r, True) == "등급을 낮춤: 층"
+
+
+# ---- 이 자리 이야기 ----
+def test_story_title_variants():
+    base = dict(level="spot", n_closed=0, has_open_business=False, operator_years=None, n_operator_changes=None)
+    six = (1997, 2003, 2004, 2006, 2011, 2019)
+    assert screens.story_title(N(**{**base, "operator_years": six})) == "이 자리는 1997년부터 운영자 6명이 거쳐 갔어요"
+    assert screens.story_title(N(**{**base, "n_operator_changes": 5})) == "이 자리는 지금 인허가로 운영자가 5번 바뀌었어요"
+    assert screens.story_title(N(**{**base, "level": "floor", "n_closed": 2})) == "같은 층은 가게 2곳이 문을 닫았어요"
+    assert screens.story_title(N(**{**base, "level": "building", "has_open_business": True})) \
+        == "같은 건물은 지금 가게가 영업 중이에요"
+    assert screens.story_title(N(**{**base, "level": "none"})) == "이 자리의 음식점·카페 기록을 찾지 못했어요"
+    assert "6번 바뀌었어요" not in screens.story_title(N(**{**base, "operator_years": six}))  # 운영자 6명 = 교체 5번
+
+
+def test_story_title_in_screen():
+    t = _clean(_run("노원로 교체"))
+    assert "이 자리는 2005년부터 운영자 5명이 거쳐 갔어요" in t  # 교체 4번 = 운영자 5명
+    t = _clean(_run("노원로 1"))
+    assert "이 자리는 가게 3곳이 문을 닫았어요" in t
+    t = _clean(_run("노원로 같은층"))
+    assert "같은 층은 가게 3곳이 문을 닫았어요" in t and "같은 층 기준 (호실 확정 아님)" in t
+
+
+def test_story_body_and_josa():
+    assert screens._josa_i_ga("카페") == "가" and screens._josa_i_ga("한식집") == "이"
+    h = N(level="spot", n_closed=0, mean_months=None, has_open_business=True, open_industry="카페",
+          n_operator_changes=None, operator_info="none", operator_scope=None)
+    assert screens.story_body(h) == ["폐업 기록은 없어요.", "지금은 카페가 영업하고 있어요."]
+    h2 = N(**{**h.__dict__, "open_industry": "한식", "n_operator_changes": 3, "n_operator_changes_sure": 1})
+    assert screens.story_body(h2)[0] == "가게를 넘긴 기록이 3번(확실 1번) 있어요."
+    assert "지금은 한식집이 영업하고 있어요." in screens.story_body(h2)
+    h3 = N(**{**h.__dict__, "operator_info": "unlinked", "open_industry": None})
+    assert screens.story_body(h3)[0].startswith("운영자 교체 정보 없음")
+
+
+def test_open_variants_in_screen():
+    t = _clean(_run("노원로 영업중 업종미상 교체"))
+    assert "지금도 영업 중인 가게가 있어요" in t and "지금은 중국식집" not in t
+    t = _clean(_run("노원로 영업중"))
+    assert "지금은 중국식집이 영업하고 있어요" in t and "가게를 넘긴 기록" not in t
+    body = [part for l in t.splitlines() for part in l.split(" · ") if part.startswith("지금은")]
+    assert body and not re.search(r"\d{4}|개월", body[0])  # 개업 시점·기간은 쓰지 않는다
+
+
+def test_floor_open_unlinked_and_building_open():
+    t = _clean(_run("노원로 같은층 영업중 교체"))
+    assert "같은 층은 2005년부터 운영자 5명이 거쳐 갔어요" in t and "가게를 넘긴 기록이 4번(확실 2번) 있어요" in t
+    t = _clean(_run("노원로 영업중 미연결"))
+    assert "운영자 교체 정보 없음(식약처 변경 기록 없음)" in t and "지금은 중국식집이 영업하고 있어요" in t
+    t = _clean(_run("노원로 건물 영업중"))
+    assert "이 건물에 영업 중인 가게가 있어요" in t and "지금은 중국식집" not in t
+    assert "같은 건물은 가게 3곳이 문을 닫았어요" in t
+
+
+def test_questions_card_and_checklist():
+    t = _clean(_run("노원로 1"))
+    assert "계약 전에 꼭 물어볼 것 3가지" in t
+    assert "중개사나 임대인에게 그대로 물어보세요" in t
+
+
+def test_question1_matches_core_template():
+    t = _clean(_run("노원로 교체"))
+    assert "업소 3곳이 문을 닫았고, 지금 인허가로 운영자가 4번 바뀌었습니다" in t
+    assert "바뀐 이유(임대 조건, 건물 문제 등)" in t
+
+
+# ---- 타임라인 ----
+def test_timeline_titles_by_level():
+    assert "이 자리를 거쳐 간 가게" in _clean(_run("노원로 1"))
+    assert "같은 층을 거쳐 간 가게 (호실 확정 아님)" in _clean(_run("노원로 같은층"))
+    assert "같은 건물을 거쳐 간 가게 (층·호실 확정 아님)" in _clean(_run("노원로 건물"))
+
+
+def test_timeline_rows_and_subtitle():
+    t = _clean(_run("노원로 교체 영업중"))
+    assert "지난 운영자 4명 중 2명이 1년 안에 넘겼어요 · 서울 중국식 평균 18%" in t
+    assert "비슷해요" not in t
+    assert "3년 넘게 운영하다 넘겼어요" in t and "1년도 안 되어 넘겼어요" in t and "1~3년 운영하다 넘겼어요" in t
+    assert "같은 인허가 · 넘김(추정)" in t and "일식 · 폐업" in t
+    assert "지금 중국식집이 영업하고 있어요" in t
+    assert "2005~2012" in t and "2015~2016" in t and "2016~지금" in t  # 지금 운영자는 시작 연도까지만
+    assert screens.SHORT_CAVEAT.replace(chr(92), "") in t
+    assert screens.OP_INDUSTRY_NOTE in t and "실제보다 많게 나올 수 있습니다" in t
+
+
+def test_timeline_without_operators_has_no_caveat():
+    t = _clean(_run("노원로 1"))
+    assert screens.SHORT_CAVEAT not in t and "지난 운영자" not in t
+
+
+def test_building_without_scope_caption():
+    t = _clean(_run("노원로 건물 영업중"))
+    assert "층·호실을 확정하지 못해 운영자 이력은 표시하지 않아요" in t
+
+
+def test_history_rows_show_current_operator_start_year():
+    h = N(entries=(), operator_years=(1997, 2003, 2004, 2019),
+          operator_tenures=("ge3y", "lt1y", "ge3y"), operator_sure=(True, False, True),
+          open_industry="일식", has_open_business=True, level="building", operator_scope="building")
+    rows = screens.history_rows(h)
+    assert [(r["start"], r["end"]) for r in rows] == [("1997", "2003"), ("2003", "2004"), ("2004", "2019"), ("2019", "지금")]
+    assert [r["industry"] for r in rows] == ["같은 인허가"] * 3 + ["일식"]
+    assert [screens.year_text(r) for r in rows] == ["1997~2003", "2003~2004", "2004~2019", "2019~지금"]
+    assert [r["sentence"] for r in rows] == ["3년 넘게 운영하다 넘겼어요", "1년도 안 되어 넘겼어요",
+                                            "3년 넘게 운영하다 넘겼어요", "지금 일식집이 영업하고 있어요"]
+    assert [r["badge"] for r in rows] == ["같은 인허가", "같은 인허가 · 넘김(추정)", "같은 인허가", "영업 중"]
+    assert [r["short"] for r in rows] == [False, True, False, False]
+
+
+def test_history_rows_closed_and_unknown_tenure():
+    e = N(open_ym="2017-03", close_ym="2017-09", industry="일식", months=5.6)
+    h = N(entries=(e,), operator_years=(2001, 2003, 2010), operator_tenures=(None,), operator_sure=(True, True),
+          open_industry="카페", has_open_business=True, level="spot", operator_scope="spot")
+    rows = screens.history_rows(h)
+    closed = [r for r in rows if r["kind"] == "closed"][0]
+    assert closed["sentence"] == "6개월 영업하고 문을 닫았어요" and closed["badge"] == "일식 · 폐업" and closed["short"]
+    op = [r for r in rows if r["kind"] == "operator"]
+    assert op[0]["sentence"] == "운영하다 넘겼어요"
+    assert rows[-1]["sentence"] == "지금 카페가 영업하고 있어요"
+
+
+# ---- 입력 카드 접기 ----
+def test_input_collapses_after_success_and_reopens():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    assert not _has_button(at, "edit_btn")
+    _run("노원로 1", at=at)
+    assert not at.exception
+    assert _has_button(at, "edit_btn") and at.session_state["edit_open"] is False
+    assert "노원구 가상로 · 1층 · 30㎡ · 호프·치킨 · 가맹 아님" in _clean(at)  # 한 줄 요약
+    assert at.text_input(key="addr_input").value == "노원로 1"  # 숨겨도 위젯 값은 남는다
+    at.button(key="edit_btn").click().run()
+    assert not at.exception and at.session_state["edit_open"] is True
+    assert not _has_button(at, "edit_btn")  # 카드가 펼쳐지면 요약 줄은 사라진다
+    assert at.text_input(key="addr_input").value == "노원로 1"
+    _run("노원로 1", floor=2, at=at)  # 다시 살펴보면 접힌다
+    assert at.session_state["edit_open"] is False and _has_button(at, "edit_btn")
+
+
+def test_input_stays_open_after_failure():
+    at = _run("노원로 못찾음")
+    assert not _has_button(at, "edit_btn") and at.session_state["outcome"].status == "geocode_error"
+    at = _run("노원로 1", at=at)  # 실패 뒤 성공하면 접힌다
+    assert _has_button(at, "edit_btn")
+    at.button(key="edit_btn").click().run()
+    _run("노원로 못찾음", at=at)  # 성공 뒤 조건을 바꿨다가 실패해도 화면이 멈추지 않고 카드가 열려 있다
+    assert not at.exception and not _has_button(at, "edit_btn")
+
+
+# ---- 판정 단위·면적 안내 ----
+def test_area_mismatch_notice_and_button():
+    at = _run("노원로 같은층")
+    assert any("같은 층 기록 면적: 40.0㎡ · 58.2㎡." in i.value for i in at.info)
+    assert any("면적이 다르면 같은 호실로 보지 않습니다" in i.value for i in at.info)
+    assert at.button(key="reanalyze_1").label == "58.2㎡로 다시 분석"
+    at.button(key="reanalyze_1").click().run()
+    assert not at.exception
+    assert at.number_input(key="area_input").value == 58.2
+    assert at.session_state["outcome"].result.query.area == 58.2
+    assert not any("같은 층 기록 면적" in i.value for i in at.info)  # 이제 ±15% 안
+    assert _has_button(at, "edit_btn")  # 다시 분석 뒤에도 접힌 상태
+
+
+def test_area_notice_hidden_when_close_or_not_floor():
+    assert not any("같은 층 기록 면적" in i.value for i in _run("노원로 같은층", area=41.0).info)
+    assert not any("같은 층 기록 면적" in i.value for i in _run("노원로 1").info)
+
+
+def test_auto_area_resets_on_new_address():
+    at = _run("노원로 같은층")
+    at.button(key="reanalyze_1").click().run()
+    assert at.number_input(key="area_input").value == 58.2
+    at.text_input(key="addr_input").set_value("노원로 1")
+    at.button(key="submit_btn").click().run()
+    assert not at.exception
+    assert at.number_input(key="area_input").value == 30.0
+    assert at.session_state["outcome"].result.query.area == 30.0
+    assert any("기본값 30㎡로 분석했어요" in c.value for c in at.caption)
+
+
+def test_typed_area_kept_on_new_address():
+    at = _run("노원로 같은층")
+    at.button(key="reanalyze_1").click().run()
+    at.text_input(key="addr_input").set_value("노원로 1")
+    at.number_input(key="area_input").set_value(45.0)
+    at.button(key="submit_btn").click().run()
+    assert at.session_state["outcome"].result.query.area == 45.0
+
+
+# ---- CSS 정적 검사 ----
+def test_css_constant_is_literal_and_single_st_html():
+    import ast
+    root = pathlib.Path(__file__).resolve().parents[2] / "app"
+    calls = []
+    for p in root.glob("*.py"):
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        for n in ast.walk(tree):
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "html"
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id == "st"):
+                calls.append((p.name, n))
+    assert len(calls) == 1 and calls[0][0] == "style.py"
+    arg = calls[0][1].args
+    assert len(arg) == 1 and isinstance(arg[0], ast.Name) and arg[0].id == "CSS" and not calls[0][1].keywords
+    tree = ast.parse((root / "style.py").read_text(encoding="utf-8"))
+    assigns = [n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "CSS"]
+    assert len(assigns) == 1 and isinstance(assigns[0].value, ast.Constant) and isinstance(assigns[0].value.value, str)
+    assert not any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree))  # f-string 금지
+    from app import style
+    assert style.CSS.startswith("<style>") and style.CSS.endswith("</style>")
+
+
+def test_css_key_selectors_and_no_web_fonts():
+    from app import style
+    css = style.CSS
+    assert ".st-key-inputcard_hidden { display: none" in css  # 접힌 입력 카드는 그려 두고 숨김
+    assert "max-width: 880px" in css and "#FAF8F5" in css and "#005454" in css
+    assert "Pretendard" not in css and "fonts.googleapis" not in css and "@import" not in css
+    assert "border-radius: 16px" in css
+    assert "tlrow_" in css and "::before" in css  # 세로선·점
+    for dead in ("st-key-banner", "opc_", "tlarrow_", "gradebig_", "qnum_"):
+        assert dead not in css
+    src = (pathlib.Path(__file__).resolve().parents[2] / "app" / "screens.py").read_text(encoding="utf-8")
+    assert 'key="inputcard_hidden" if collapsed else "inputcard"' in src
+
+
+def test_fact_tiles():
+    from types import SimpleNamespace as N
+    E = lambda m: N(months=m)
+    h = N(level="spot", operator_years=(1997, 2003, 2004, 2006, 2011, 2019), n_operator_changes=5,
+          operator_tenures=("ge3y", "lt1y", "1to3y", "ge3y", "ge3y"), operator_short_share=0.27,
+          entries=(), n_closed=0, mean_months=None)
+    t = screens.fact_tiles(h)
+    assert t[0][:3] == ("6명", "거쳐 간 운영자", "1997년부터")
+    assert t[1] == ("1명", "1년 안에 넘긴 운영자", "지난 5명 중 · 서울 평균 27%", True)
+    assert t[2][:2] == ("0곳", "문 닫은 가게")
+    h2 = N(level="floor", operator_years=None, n_operator_changes=None, operator_tenures=None,
+           entries=(E(6), E(30), E(9)), n_closed=3, mean_months=15.0)
+    t2 = screens.fact_tiles(h2)
+    assert t2[0][0] == "-" and t2[1][:3] == ("2곳", "1년 안에 닫은 가게", "폐업 3곳 중")
+    assert t2[2] == ("3곳", "같은 층에서 문 닫은 가게", "평균 15.0개월 영업", False)

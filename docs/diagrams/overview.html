@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>한눈에 보기: 문제에서 해결까지</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Geist','Noto Sans KR','Malgun Gothic',sans-serif;background:#F4F8F8;color:#1B2A2C;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:3rem 2rem}
+.frame{max-width:1280px;width:100%}
+.diagram-container{width:100%;overflow-x:auto}
+.eyebrow{font-family:'Geist Mono',ui-monospace,monospace;font-size:.66rem;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:#5B6B6D;margin-bottom:.5rem}
+h1{font-family:'Instrument Serif','Noto Serif KR',serif;font-size:2rem;font-weight:400;letter-spacing:-.02em;line-height:1.15;margin-bottom:1.5rem}
+svg{width:100%;min-width:1280px;display:block}
+@media print{.diagram-container{overflow-x:visible} svg{min-width:0}}
+</style>
+</head>
+<body>
+<div class="frame">
+<p class="eyebrow">Overview · 이 자리, 괜찮을까?</p>
+<h1>한눈에 보기: 문제에서 해결까지</h1>
+<div class="diagram-container">
+<svg viewBox="0 72 1280 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="overview-title overview-desc">
+<title id="overview-title">한눈에 보기: 문제에서 해결까지</title>
+<desc id="overview-desc">공개된 동네 평균과 건물 목록에 빠진 내 조건과 호실 이력을 두 기능으로 채워 계약 전 확인 질문으로 이어지는 흐름.</desc>
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5B6B6D"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1F6F75"/></marker>
+</defs>
+<rect x="0" y="72" width="1280" height="400" fill="#F4F8F8"/>
+<text x="104" y="112" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" font-weight="500" fill="#5B6B6D">지금 공개된 정보</text>
+<line x1="104" y1="124" x2="376" y2="124" stroke="#C9D9DA" stroke-width="1"/>
+<text x="472" y="112" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" font-weight="500" fill="#5B6B6D">이 서비스가 더하는 것</text>
+<line x1="472" y1="124" x2="776" y2="124" stroke="#C9D9DA" stroke-width="1"/>
+<text x="872" y="112" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" font-weight="500" fill="#5B6B6D">사용자가 얻는 것</text>
+<line x1="872" y1="124" x2="1176" y2="124" stroke="#C9D9DA" stroke-width="1"/>
+<line x1="376" y1="200" x2="466" y2="200" stroke="#5B6B6D" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="376" y1="336" x2="466" y2="336" stroke="#5B6B6D" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M776 200 H816 Q824 200 824 208 V244 Q824 252 832 252 H866" fill="none" stroke="#1F6F75" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<path d="M776 336 H816 Q824 336 824 328 V292 Q824 284 832 284 H866" fill="none" stroke="#1F6F75" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<rect x="104" y="152" width="272" height="96" rx="6" fill="#F4F8F8"/>
+<rect x="104" y="152" width="272" height="96" rx="6" fill="rgba(27,42,44,0.03)" stroke="rgba(27,42,44,0.30)" stroke-width="1"/>
+<rect x="120" y="168" width="40" height="16" rx="2" fill="none" stroke="#5B6B6D" stroke-width="0.8"/>
+<text x="140" y="179" text-anchor="middle" font-family="'Geist Mono',ui-monospace,monospace" font-size="8" font-weight="500" letter-spacing="0.18em" fill="#5B6B6D">NOW</text>
+<text x="120" y="212" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">동네 평균 리포트</text>
+<text x="120" y="234" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">면적·가맹을 넣을 칸이 없음</text>
+<rect x="104" y="288" width="272" height="96" rx="6" fill="#F4F8F8"/>
+<rect x="104" y="288" width="272" height="96" rx="6" fill="rgba(27,42,44,0.03)" stroke="rgba(27,42,44,0.30)" stroke-width="1"/>
+<rect x="120" y="304" width="40" height="16" rx="2" fill="none" stroke="#5B6B6D" stroke-width="0.8"/>
+<text x="140" y="315" text-anchor="middle" font-family="'Geist Mono',ui-monospace,monospace" font-size="8" font-weight="500" letter-spacing="0.18em" fill="#5B6B6D">NOW</text>
+<text x="120" y="348" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">건물 단위 점포 목록</text>
+<text x="120" y="370" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">층만 거르면 44%를 다르게 셈</text>
+<rect x="472" y="152" width="304" height="96" rx="6" fill="#F4F8F8"/>
+<rect x="472" y="152" width="304" height="96" rx="6" fill="rgba(31,111,117,0.08)" stroke="#1F6F75" stroke-width="1"/>
+<rect x="488" y="168" width="76" height="16" rx="2" fill="none" stroke="#1F6F75" stroke-width="0.8"/>
+<text x="526" y="179" text-anchor="middle" font-family="'Geist Mono',ui-monospace,monospace" font-size="8" font-weight="500" letter-spacing="0.18em" fill="#1F6F75">FEATURE 1</text>
+<text x="488" y="212" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">같은 조건 업소의 실제 폐업률</text>
+<text x="488" y="234" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">업종·면적·층·가맹 기준 2년 내 폐업</text>
+<rect x="472" y="288" width="304" height="96" rx="6" fill="#F4F8F8"/>
+<rect x="472" y="288" width="304" height="96" rx="6" fill="rgba(31,111,117,0.08)" stroke="#1F6F75" stroke-width="1"/>
+<rect x="488" y="304" width="76" height="16" rx="2" fill="none" stroke="#1F6F75" stroke-width="0.8"/>
+<text x="526" y="315" text-anchor="middle" font-family="'Geist Mono',ui-monospace,monospace" font-size="8" font-weight="500" letter-spacing="0.18em" fill="#1F6F75">FEATURE 2</text>
+<text x="488" y="348" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">이 호실의 이력 요약</text>
+<text x="488" y="370" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">폐업 a곳 · 운영자 교체 b번 · 타임라인</text>
+<rect x="872" y="220" width="304" height="96" rx="6" fill="#F4F8F8"/>
+<rect x="872" y="220" width="304" height="96" rx="6" fill="#ffffff" stroke="#1B2A2C" stroke-width="1"/>
+<rect x="888" y="236" width="60" height="16" rx="2" fill="none" stroke="#5B6B6D" stroke-width="0.8"/>
+<text x="918" y="247" text-anchor="middle" font-family="'Geist Mono',ui-monospace,monospace" font-size="8" font-weight="500" letter-spacing="0.18em" fill="#5B6B6D">OUTPUT</text>
+<text x="888" y="280" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" font-weight="600" fill="#1B2A2C">계약 전 확인 질문</text>
+<text x="888" y="302" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#5B6B6D">임대인·중개사에게 물을 것 + 근거 수치</text>
+<text x="640" y="444" text-anchor="middle" font-family="'Geist','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#5B6B6D">특성을 하나씩 빼면 AUC 면적 −0.066, 가맹 −0.011 · 업종·자치구·층은 0.003 이하</text>
+</svg>
+</div>
+</div>
+</body>
+</html>

@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 BLOCKED_NAMES = [
     (re.compile(r"(^|/)\.env$|(^|/)\.env\.(?!example$)[^/]+$"), ".env file"),
@@ -20,7 +21,7 @@ BLOCKED_NAMES = [
 KEY_PATTERNS = [
     (re.compile(rb"gsk_[A-Za-z0-9]{20,}"), "Groq key pattern (gsk_)"),
     (re.compile(rb"KakaoAK\s+[0-9a-fA-F]{20,}"), "Kakao key pattern (KakaoAK)"),
-    (re.compile(rb"serviceKey=[A-Za-z0-9%+/=]{20,}"), "data.go.kr key pattern (serviceKey=)"),
+    (re.compile(rb"serviceKey[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9%+/=]{20,}"), "data.go.kr key pattern (serviceKey)"),
 ]
 
 
@@ -39,7 +40,9 @@ def env_values(root: Path) -> list[bytes]:
             continue
         v = line.split("=", 1)[1].strip().strip('"').strip("'")
         if len(v) >= 8:
-            vals.append(v.encode())
+             for form in {v, quote(v, safe=""), unquote(v)}:
+                if len(form) >= 8:
+                    vals.append(form.encode())
     return vals
 
 

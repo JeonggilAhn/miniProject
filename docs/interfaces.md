@@ -45,16 +45,23 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
-| `road_key` | str | `"{시군구}|{도로명}|{본번}-{부번}"` (부번 없으면 0). 예: `"노원구|상계로|12-0"` |
-| `jibun_key` | str | `"{법정동}|{본번}-{부번}"` (대체 경로) |
+| `road_key` | str \| null | `"{시군구}|{도로명}|{본번}-{부번}"` (부번 없으면 0). 예: `"노원구|상계로|12-0"` |
+| `jibun_key` | str \| null | `"{자치구}|{법정동}|{본번}-{부번}"` (대체 경로, 12/22 자치구 추가: 다른 구의 같은 동명 섞임 방지) |
 | `floors` | list[int] | 표기된 층 목록(다층이면 여러 개). 층 정보 없으면 빈 목록 |
 | `area` | float \| null | 소재지면적(㎡) |
 | `industry` | Industry | |
 | `open_date` | date | 인허가일자 |
 | `close_date` | date \| null | 폐업일자. 영업 중이면 null |
 | `is_open` | bool | 현재 영업 중 |
+| `op_info` | str | 12/22 추가. `"matched"` \| `"none"` \| `"ambiguous"`. 폐업 업소와 연결 안 된 영업 중 업소는 `"none"` |
+| `op_changes` | int \| null | 영업 중 인허가 안의 운영자 교체 수 (기획서 3.2 판정 5) |
+| `op_changes_sure` | int \| null | 그중 같은 날 상호도 바뀐 "확실" 교체 수 |
+| `op_tenure_bin` | str \| null | `op_changes >= 3`일 때만 `"lt1y"` \| `"1to3y"` \| `"ge3y"` |
+| `op_tenures` | str \| null | 12/22: 지난 운영자별 운영 기간 구간을 순서대로 쉼표로 이음(예 `"ge3y,lt1y,1to3y"`). 개수 = `op_changes`. 1번째는 인허가일→1번째 교체. 날짜·지금 운영자 기간은 넣지 않음 |
+| `op_years` | str \| null | 12/22: 인허가 연도 + 교체 연도를 순서대로 쉼표로(연도만). 개수 = `op_changes` + 1 |
+| `op_sure_seq` | str \| null | 12/22: 교체마다 확실 `1` / 추정 `0`, 순서대로 |
 
-상호·원주소 문자열 컬럼은 없습니다.
+상호·원주소 문자열 컬럼은 없습니다. 식약처 인허가번호·변경일·상호는 `data/raw/mfds_changes/`에만 두고 이 파일에 넣지 않습니다. `op_*` 컬럼이 없는 구버전 파일이면 core는 `op_info="none"`으로 읽습니다.
 
 ### 2.2 `cohort_table.parquet` — 같은 조건 70칸 (3.3, 3.5)
 1행 = 업종 × 면적 구간 × 지상/지하 한 칸(2015-01-01~2024-12-16 개업).
@@ -81,10 +88,10 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
   ```json
   {"sha256": "...", "sklearn_version": "1.9.0", "train_period": ["2021-04-01", "2023-12-31"],
    "feature_names_out": ["c__industry_한식", "...", "n__log_area", "n__floor", "n__franchise"],
-   "feature_groups": {"industry": [0, 6], "gu": [7, 31], "area": [32], "floor": [33], "franchise": [34]},
+   "feature_groups": {"industry": [0, 1, 2, 3, 4, 5, 6], "gu": [7, 8, "...", 31], "area": [32], "floor": [33], "franchise": [34]},
    "coef": [...], "intercept": -1.07, "train_mean_z": [...]}
   ```
-  - `feature_groups`: 원래 특성마다 변환 후 열 인덱스 목록. 위 값은 예시입니다.
+  - `feature_groups`: 원래 특성마다 변환 후 열 인덱스를 **하나씩 모두 나열한 목록**(범위 표기 아님). 위 값은 예시입니다.
   - `train_mean_z`: 학습 구간의 변환 후 평균 벡터(요인 기여의 기준점).
 - `grade_cuts.json`: `{"low_max": 0.21, "mid_max": 0.29}`. 학습 구간 예측값의 33·67 분위. `p < low_max` → low, `p < mid_max` → mid, 나머지 high.
 
@@ -121,7 +128,7 @@ analysis/  ──(파일만)──▶  data/processed/*  ◀──(읽기만)─
 
 ## 3. `core/` 공개 함수
 
-모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
+모든 데이터 구조는 `core/types.py`의 `@dataclass(frozen=True)`입니다. 공개 함수 5개(`validate_input`, `geocode`, `run`, `apply_tier`, `render_report`)와 예외 3개(`InputError`, `GeocodeError`, `ArtifactError`)는 `core/__init__.py`에서 re-export하며, `app/`·`mcp_server/`는 `from core import ...`로만 씁니다. 아래는 계약이며 내부 구현은 backend가 정합니다.
 
 ### 3.1 입력 검증 (5.6) — 폼·MCP·Groq 공통 경계 함수 하나
 ```python
@@ -136,7 +143,7 @@ class SiteQuery:
     franchise: bool
     tier: Tier = "guest"
 ```
-`InputError.code`: `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`.
+`InputError.code`: `"bad_input"`(dict가 아님), `"address_empty"`, `"address_too_long"`, `"floor_out_of_range"`, `"area_out_of_range"`, `"unknown_industry"`, `"bad_franchise"`, `"bad_tier"`.
 
 ### 3.2 주소 (5.2 A-1)
 ```python
@@ -149,8 +156,23 @@ class Location:
     gu: str              # 자치구명, 예: "노원구"
     dong_code: str | None   # 현행 행정동 코드 8자리
     dong_name: str | None
+    lat: float | None = None   # 12/22 추가: 지도 표시용 WGS84 좌표(카카오 응답 y). 화면 표시에만 쓰고 저장·로그·MCP 응답에 넣지 않음
+    lng: float | None = None   # 카카오 응답 x
 ```
-- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"error"`.
+```python
+def map_js_key() -> str | None: ...   # 12/22 추가. 카카오맵 JavaScript 키(KAKAO_JS_KEY). 브라우저에 노출되는 공개 키이며 카카오 콘솔 Web 플랫폼에 등록한 도메인(localhost:8501, 127.0.0.1:8501)에서만 동작
+```
+- 지도는 카카오맵 JS SDK(12/22 결정, OSM·folium 대체). `app/kakao_map/index.html` 정적 커스텀 컴포넌트(빌드 없음, `components.declare_component(path=...)`)로 그리고, 클릭 좌표를 Python으로 돌려준다. 서울 범위 밖으로 이동·축소 제한. 검색한 주소는 `Location.lat/lng`로 지도 중심·마커를 옮긴다. `load_runtime_keys()` 대상에 `KAKAO_JS_KEY` 추가.
+```python
+def geocode_point(lat: float, lng: float) -> tuple[Location, str]: ...   # 12/22 추가, 지도 클릭 입력
+```
+- 반환의 `str`은 화면 주소 칸에 채울 표시용 주소다. 도로명주소(`road_address.address_name`)를 우선하고 없으면 지번(`address.address_name`). 캐시 키 `"{lat:.5f},{lng:.5f}"`, `geocode`와 별도 dict, 상한 같음.
+- `lat`·`lng`가 숫자가 아니거나(문자열·None·bool) 유한하지 않으면 `InputError("invalid_coord", "lat"|"lng")`. 입력 검증은 키 확인보다 먼저 한다.
+- 지도에서 고른 좌표(WGS84)를 카카오 `geo/coord2address.json`(x=lng, y=lat)으로 도로명·지번 주소로 바꿔 `geocode`와 같은 `Location`을 돌려준다. 행정동은 `coord2regioncode`(region_type=H) 결과를 쓴다. 같은 `parse_document` 규칙(도로명 키·지번 키·자치구)을 재사용한다.
+- 입력 검증: `lat`·`lng`는 유한한 float, 서울 범위(위도 37.41~37.72, 경도 126.76~127.19) 밖이면 `GeocodeError("outside_seoul")`. 주소가 없으면 `not_found`. 오류 코드·시간 예산·캐시(좌표 소수 5자리 키)·로그 규칙은 `geocode`와 같다. `core/__init__.py`에서 re-export.
+- 화면은 지도 클릭 → `geocode_point` → 찾은 도로명주소를 주소 칸에 채워 사용자가 확인 → 기존 `validate_input` → `geocode` 흐름을 그대로 탄다(입력 경로 하나 유지). 지도 타일은 OSM(folium 기본, 출처 표시 유지)이며, 지도를 움직이면 보는 위치가 타일 서버로 간다는 안내를 지도 위에 둔다.
+
+- `GeocodeError.code`: `"not_found"`, `"outside_seoul"`, `"timeout"`, `"quota"`, `"auth"`(401·403), `"no_key"`(키 없음), `"error"`. 12/22: 런타임 키는 `load_runtime_keys()`(core, 키 파일에서 `KAKAO_REST_KEY`·`GROQ_API_KEY`만, 기존 환경값 우선)로 앱 시작 시 읽음.
 - 카카오 원응답은 `Location` 밖으로 내보내지 않습니다.
 - 메모리 캐시만 쓰고 디스크에는 쓰지 않습니다(데모 캐시는 별도, 5.2).
 
@@ -164,7 +186,9 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report: ...
   - 화면은 토글 값을, MCP는 `tier="member"`를 넘깁니다.
   - `apply_tier` 이전의 전체 `SiteResult`는 `st.session_state`에 두지 않습니다.
 - `run`은 부분 실패가 나도 예외를 던지지 않습니다. 실패한 칸은 None으로 두고 `errors`에 코드를 넣습니다.
-- `spots`·`cohort_table` 로드 실패만 예외입니다(`ArtifactError`). 앱은 이때 시작하지 않습니다.
+- `spots`·`cohort_table`·`baseline.json` 로드 실패만 예외입니다(`ArtifactError`). 앱은 이때 시작하지 않습니다.
+- `sales`는 항상 `Sales` 객체입니다(실패는 `status="error"`).
+- `errors` 코드: `model_load_failed`, `risk_failed`, `cohort_missing`, `cohort_failed`, `history_failed`, `sales_load_failed`, `sales_unmapped`.
 
 ### 3.4 `SiteResult`
 ```python
@@ -181,12 +205,20 @@ class SiteResult:
     tier: Tier                       # apply_tier가 채움. run 직후는 "member"
 
 @dataclass(frozen=True)
+class AreaRate:                      # 12/22 추가: 면적 구간별 과거 실측(반사실 등급 아님)
+    area_bin: AreaBin
+    n: int
+    rate_2y: float | None            # n < 30이면 None(화면은 "표본 부족")
+    is_mine: bool                    # 사용자 면적이 속한 구간
+
+@dataclass(frozen=True)
 class Cohort:
     industry: Industry; area_bin: AreaBin; underground: bool
     n: int; rate_2y: float; overall_rate_2y: float
     small_sample: bool               # n < 30
     survival: dict[int, float] | None   # {12: .., 24: .., 36: ..}
     timing: tuple[float, ...] | None    # at_risk_36 < 100이면 None
+    by_area: tuple[AreaRate, ...] | None = None   # 12/22 추가: 같은 업종·지상/지하의 면적 5구간(작은 순). guest tier는 None
 
 @dataclass(frozen=True)
 class Factor:
@@ -222,6 +254,23 @@ class SpotHistory:
     since_year: int | None
     has_open_business: bool          # "현재 영업 중인 업소가 있습니다"만 표시
     entries: tuple[HistoryEntry, ...] | None
+    # 12/22 추가 (기획서 3.2 판정 5). 산출물이 없거나 연결 실패면 기본값으로 둔다(12/23 마일스톤은 기본값으로 동작).
+    operator_info: str = "none"              # "matched" | "none" | "ambiguous" | "hidden"(정밀도 90% 미만)
+    n_operator_changes: int | None = None    # 지금 영업 중 인허가 안의 운영자 교체(변경민원·대표자 변경, 같은 날 1회)
+    n_operator_changes_sure: int | None = None  # 그중 같은 날 상호도 바뀐 "확실" 교체
+    operator_tenure_bin: str | None = None   # n_operator_changes >= 3일 때만 "lt1y" | "1to3y" | "ge3y", 그 외 None
+    open_industry: str | None = None   # 12/22: spot 또는 floor 판정에서 그 호실/층의 영업 중 인허가가 1건일 때 그 업종만. 개업 시점·영업 기간은 넣지 않음(5.6)
+    operator_tenures: tuple[str, ...] | None = None  # 12/22: op_tenures를 나눈 것(개수가 교체 수와 다르면 None)
+    operator_years: tuple[int, ...] | None = None  # 12/22: op_years (마지막 값 = 지금 운영자 시작 연도, 12/28 보안 검토 대상)
+    operator_sure: tuple[bool, ...] | None = None  # 12/22: op_sure_seq
+    operator_short_share: float | None = None  # 12/22: baseline.json op_short_share[업종].share (서울 같은 업종 지난 운영자 중 1년 안에 넘긴 비율)
+    operator_scope: str | None = None  # 12/22: 운영자 필드가 가리키는 범위 "spot" | "floor" | "building"(건물의 유일한 기록일 때만) | None
+    floor_areas: tuple[float, ...] | None = None   # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 중복 제거, 최대 5개). 면적 불일치 안내용
+    # operator_info 값: "matched" | "unlinked"(영업 중 인허가가 있으나 식약처 변경 기록과 연결 안 됨) | "ambiguous" | "hidden" | "none"(영업 중 없음 또는 건물 단위)
+    # 12/22 판정 변경: 같은 층 후보가 있으면 면적이 안 맞아도 building이 아니라 floor로 판정한다(같은 층 기록만 요약).
+    # 교체 날짜·시작 연도·현재 운영자 시작 시점은 어떤 필드에도 넣지 않는다.
+    # n_operator_changes가 있으면 render_report 이력 문장 뒤에 고정 문구를 붙인다:
+    # "운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다."
 
 @dataclass(frozen=True)
 class Question:
@@ -264,6 +313,8 @@ class Report:
     sections: tuple[Section, ...]
     downloadable: bool    # member만 True
 ```
+`Section.lines`에는 문장만 넣습니다. 호실 이력 목록(`history.entries`), 요인 목록(`risk.factors`), 생존 곡선·폐업 시기 값, 등급 배지는 넣지 않고 화면이 `apply_tier` 이후의 `SiteResult`에서 직접 그립니다. 그래서 `history` 섹션은 요약 한 줄, `risk` 섹션은 등급 문장과 엇갈림 문장만 씁니다. MCP는 같은 `Report` 문장에 목록을 덧붙여 반환합니다(5절). 서울시 상권분석서비스 링크는 `https://golmok.seoul.go.kr`입니다.
+
 `demo_mode=True`면 주소를 "자치구 + 도로명, 층"까지만 쓰고 행정동명을 가립니다(매출 패널은 "○○구의 이 행정동").
 
 ---
@@ -289,6 +340,8 @@ class Report:
 
 ### 4.3 호실 판정·확인 질문 (3.2)
 - 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 규칙 번호 순서로 붙입니다.
+- 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이면 `building`. 질문 1~3은 `spot`에서만, 질문 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
+- 규칙 3 문구는 조사 문제를 피해 "직전 업소도 같은 업종({업종})이었습니다. 남은 설비와 권리금 조건을 확인하세요."로 씁니다.
 - 규칙 2의 "이 호실 평균"은 `spots`에서 2015~2024년 개업 후 폐업한 업소만 써서 30.44일 단위로 계산합니다.
 
 ---
@@ -310,6 +363,6 @@ class Report:
 
 `python scripts/make_dummy_artifacts.py`를 실행하면 2절과 같은 스키마의 합성 파일을 `data/processed/dummy/`에 만듭니다. 업소 10곳, 칸 70개, 행정동 2개입니다.
 
-- backend와 frontend는 실제 산출물이 나오는 12/24 전까지 환경 변수 `SITE_DATA_DIR=data/processed/dummy`로 개발합니다.
+- backend와 frontend는 실제 산출물이 나오는 12/23 전까지 환경 변수 `SITE_DATA_DIR=data/processed/dummy`로 개발합니다.
 - 기본값은 `data/processed`입니다.
 - 더미 값은 의미가 없습니다. 화면에 나오는 수치로 판단하지 않습니다.

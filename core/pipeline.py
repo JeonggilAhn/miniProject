@@ -1,0 +1,247 @@
+"""run -> apply_tier -> render_report (template sentences only, no LLM)."""
+from __future__ import annotations
+
+import logging
+from dataclasses import replace
+
+from . import cohort as cohort_mod
+from . import history as history_mod
+from . import risk as risk_mod
+from . import sales as sales_mod
+from .artifacts import get_artifacts
+from .questions import build_questions
+from .types import (Location, Report, Section, SiteQuery, SiteResult, SpotHistory)
+
+log = logging.getLogger("core.pipeline")
+
+GOLMOK_URL = "https://golmok.seoul.go.kr"
+GRADE_KO = {"low": "낮음", "mid": "보통", "high": "높음"}
+
+
+def run(query: SiteQuery, loc: Location) -> SiteResult:
+    """Partial failures leave the field None and add a code to errors. ArtifactError only for core data."""
+    art = get_artifacts()
+    errors: list[str] = list(art.errors)
+    cohort = risk = hist = questions = None
+
+    row = None
+    try:
+        row = cohort_mod.find_cell(art.cohort_table, query.industry, query.area, query.floor)
+        if row is None:
+            errors.append("cohort_missing")
+        else:
+            cohort = cohort_mod.build_cohort(row, art.baseline["overall_rate_2y"])
+            try:
+                cohort = replace(cohort, by_area=cohort_mod.build_by_area(
+                    art.cohort_table, query.industry, query.area, query.floor))
+            except Exception as exc:
+                log.warning("by_area failed: %s", type(exc).__name__)
+    except Exception as exc:
+        log.warning("cohort failed: %s", type(exc).__name__)
+        errors.append("cohort_failed")
+
+    if art.model is not None and row is not None:
+        try:
+            xbar = None if row["cell_grade"] is None else list(row["xbar_z"])
+            cg = row["cell_grade"] if isinstance(row["cell_grade"], str) else None
+            risk = risk_mod.predict(art.model, query, loc.gu, cg, xbar, float(row["rate_2y"]))
+        except Exception as exc:
+            log.warning("risk failed: %s", type(exc).__name__)
+            errors.append("risk_failed")
+    elif art.model is not None:
+        errors.append("risk_failed")
+
+    try:
+        base = float(art.baseline["closed_mean_months"][query.industry])
+        hist = history_mod.judge(art.spots, loc.road_key, loc.jibun_key, query.floor, query.area, base)
+        if hist.operator_tenures:
+            share = (art.baseline.get("op_short_share") or {}).get(hist.open_industry or query.industry) or {}
+            if share.get("share") is not None:
+                hist = replace(hist, operator_short_share=float(share["share"]))
+        questions = build_questions(hist, query.industry)
+    except Exception as exc:
+        log.warning("history failed: %s", type(exc).__name__)
+        errors.append("history_failed")
+
+    sales = sales_mod.lookup(art.sales, loc.dong_code, loc.dong_name, query.industry)
+    if sales.status == "unmapped":
+        errors.append("sales_unmapped")
+    return SiteResult(query, loc, cohort, risk, hist, questions, sales, tuple(errors), "member")
+
+
+def apply_tier(result: SiteResult, tier: str) -> SiteResult:
+    """Pure: hides fields for guest, never changes numbers or grades."""
+    if tier == "member":
+        return replace(result, tier="member")
+    if tier != "guest":
+        raise ValueError("bad_tier")
+    cohort = replace(result.cohort, survival=None, timing=None, by_area=None) if result.cohort else None
+    risk = replace(result.risk, factors=None) if result.risk else None
+    hist = replace(result.history, entries=None) if result.history else None
+    questions = result.questions[:1] if result.questions is not None else None
+    return replace(result, cohort=cohort, risk=risk, history=hist, questions=questions,
+                   sales=None, tier="guest")
+
+
+# ---- report ----------------------------------------------------------------
+
+def _display_address(q: SiteQuery, loc: Location, demo: bool) -> str:
+    parts = loc.road_key.split("|") if loc.road_key else []
+    if len(parts) == 3:
+        no, sub = parts[2].split("-")[0], parts[2].split("-")[-1]
+        road = parts[1] if demo else f"{parts[1]} {no}" + (f"-{sub}" if sub != "0" else "")
+        base = f"{loc.gu} {road}"
+    else:
+        base = loc.gu
+    if not demo and loc.dong_name:
+        base += f" ({loc.dong_name})"
+    floor = f"지하 {-q.floor}층" if q.floor < 0 else f"{q.floor}층"
+    return f"{base}, {floor}"
+
+
+def _history_line(h: SpotHistory, industry: str) -> str:
+    base = f"서울에서 닫은 {industry} 평균 {h.baseline_months:.1f}개월"
+    # Mean and Seoul baseline only when there is a closed business (2015+) to compare.
+    mean = f", 평균 {h.mean_months:.1f}개월 ({base})" if h.mean_months is not None else ""
+    if h.level == "spot":
+        if h.n_closed == 0:
+            return "이 호실에 폐업 기록은 없습니다."
+        return f"이 호실에서 {h.since_year}년 이후 {h.n_closed}번 바뀜{mean}."
+    if h.level == "floor":
+        return f"같은 층 이력: 폐업 기록 {h.n_closed}곳{mean}. 호실을 확정하지 못했습니다."
+    if h.level == "building":
+        return f"같은 건물 이력: 폐업 기록 {h.n_closed}곳{mean} (건물 단위, 층·호실 확정 아님)."
+    return "기록된 음식점·카페 이력이 없습니다."
+
+
+OPERATOR_NOTE = ("운영자 교체는 양도(권리금 거래)를 뜻하며, 장사가 잘돼서 넘긴 경우와 "
+                 "어려워서 넘긴 경우를 구분하지 못합니다."
+                 " 법인 대표이사 변경까지 세어 실제보다 많게 나올 수 있습니다.")
+OPERATOR_NONE = "운영자 교체 정보 없음(영업 중 인허가만 반영)"
+_TENURE_KO = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
+
+
+OPERATOR_UNLINKED = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
+
+
+def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
+    if h.level != "floor" or not h.floor_areas:
+        return ()
+    tol = history_mod.AREA_TOL
+    if any(area * (1 - tol) <= a <= area * (1 + tol) for a in h.floor_areas):
+        return ()
+    areas = ", ".join(f"{a:.1f}㎡" for a in h.floor_areas)
+    return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
+
+
+def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
+    """Spot/floor scope (building only for its sole license). Counts and tenure bin only, never dates/names/permit numbers."""
+    if h.level not in ("spot", "floor", "building"):
+        return ()
+    floor = h.level == "floor"
+    building = h.level == "building"
+    if (floor and h.operator_scope != "floor") or (building and h.operator_scope != "building"):
+        return ()
+    n = h.n_operator_changes
+    if h.operator_info == "unlinked":
+        return (OPERATOR_UNLINKED,)
+    if h.operator_info != "matched" or n is None:
+        return (OPERATOR_NONE,)
+    sure = h.n_operator_changes_sure
+    sure_txt = f"(확실 {sure}번)" if sure else ""
+    if building:
+        if n == 0:
+            line = "이 건물의 유일한 음식점 인허가는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+        else:
+            line = (f"이 건물의 유일한 음식점 인허가(층 기록 없음)는 지금 인허가로 운영자가 {n}번{sure_txt} "
+                    "바뀌었습니다.")
+    elif floor:
+        if n == 0:
+            line = "같은 층 영업 중 업소는 지금 인허가로 운영자가 바뀐 기록은 없습니다."
+        else:
+            line = f"같은 층 영업 중 업소는 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+    elif n == 0:
+        line = "지금 인허가로 운영자가 바뀐 기록은 없습니다."
+    elif h.n_closed:
+        line = f"이 호실에서 업소 {h.n_closed}곳이 문을 닫았고, 지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+    else:
+        line = f"지금 인허가로 운영자가 {n}번{sure_txt} 바뀌었습니다."
+    if h.operator_tenures:
+        line += " " + short_tenure_sentence(h)
+    elif n >= 3 and h.operator_tenure_bin in _TENURE_KO:
+        line += f" 지난 운영자의 운영 기간은 대체로 {_TENURE_KO[h.operator_tenure_bin]}입니다."
+    return (line, OPERATOR_NOTE) if n else (line,)
+
+
+def short_tenure_sentence(h: SpotHistory) -> str:
+    """'지난 운영자 5명 중 2명이 1년 안에 넘겼습니다 (서울 일식 평균 18%).' 날짜는 쓰지 않는다."""
+    t = h.operator_tenures or ()
+    k = sum(1 for b in t if b == "lt1y")
+    s = f"지난 운영자 {len(t)}명 중 {k}명이 1년 안에 넘겼습니다"
+    if h.operator_short_share is not None and h.open_industry:
+        s += f" (서울 {h.open_industry} 평균 {h.operator_short_share * 100:.0f}%)"
+    return s + "."
+
+
+def _sales_lines(s, q: SiteQuery, loc: Location, demo: bool) -> tuple[str, ...]:
+    name = f"{loc.gu}의 이 행정동" if demo else (s.dong_name or "이 행정동")
+    if s.status == "ok":
+        man = f"{round(s.monthly_sales_per_store / 1e4):,}"
+        return (f"{name} {q.industry} 점포당 월평균 추정 매출은 약 {man}만 원입니다 ({s.period}).",
+                "동네·업종 평균이며 내 조건의 값이 아닙니다. 영업 중인 점포 기준이라 폐업한 점포는 "
+                "빠져 있어 새로 연 가게가 기대할 매출보다 높을 수 있습니다. 임대료·인건비·재료비를 "
+                "빼기 전 추정 금액이며 수익이 아닙니다.")
+    if s.status in ("no_sales", "too_few"):
+        return ("추정 매출 없음",)
+    return ("매출 참고를 불러오지 못했습니다",)
+
+
+def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
+    q, loc = result.query, result.location
+    secs: list[Section] = []
+    c = result.cohort
+    head = f"입력 조건: {_display_address(q, loc, demo_mode)}, {q.industry}, {q.area:g}㎡, " \
+           f"{'가맹점' if q.franchise else '가맹점 아님'}."
+    if c is not None:
+        floor_ko = "지하" if c.underground else "지상"
+        lines = [head,
+                 f"{c.industry}, {c.area_bin}㎡, {floor_ko}으로 문을 연 {c.n:,}곳 중 "
+                 f"{c.rate_2y * 100:.1f}%가 2년 안에 폐업했습니다 (대상 업종 전체 "
+                 f"{c.overall_rate_2y * 100:.1f}%)."]
+        if c.small_sample:
+            lines.append("참고용(표본 부족): 같은 조건 업소가 30곳 미만입니다.")
+    else:
+        lines = [head, "같은 조건 업소 집계를 불러오지 못했습니다."]
+    secs.append(Section("cohort", "같은 조건 업소의 실제 결과", tuple(lines)))
+
+    if result.risk is not None:
+        rl = [f"보조 지표인 위험 등급은 {GRADE_KO[result.risk.grade]}입니다 (과거 통계 기반)."]
+        if result.risk.divergence:
+            rl.append(result.risk.divergence.sentence)
+    else:
+        rl = ["위험 등급을 불러오지 못했습니다."]
+    secs.append(Section("risk", "위험 등급(보조)", tuple(rl)))
+
+    if result.history is not None:
+        h = result.history
+        hl = [_history_line(h, q.industry)]
+        if h.has_open_business:
+            hl[0] += {"floor": " 같은 층에 영업 중인 업소가 있습니다.",
+                      "building": " 같은 건물에 영업 중인 업소가 있습니다."}.get(
+                h.level, " 현재 영업 중인 업소가 있습니다.")
+        hl.extend(_operator_lines(h))
+        hl.extend(_floor_area_lines(h, q.area))
+    else:
+        hl = ["호실 이력을 불러오지 못했습니다."]
+    secs.append(Section("history", "호실 이력 요약", tuple(hl)))
+
+    if result.questions:
+        secs.append(Section("questions", "계약 전 확인 질문", tuple(x.text for x in result.questions)))
+    if result.sales is not None:
+        secs.append(Section("sales", "매출 참고(보조)", _sales_lines(result.sales, q, loc, demo_mode)))
+    secs.append(Section("links", "동네 정보", (
+        f"동네 인구·임대시세·상권 변화는 서울시 상권분석서비스({GOLMOK_URL})에서 확인하세요.",)))
+    secs.append(Section("notice", "안내", (
+        "과거 통계에 근거한 위험 신호이며 인과가 아닙니다. 임대료·운영 역량은 반영되지 않았고, "
+        "이 서비스는 자리의 가치를 평가하지 않습니다.",)))
+    return Report(tuple(secs), result.tier == "member")

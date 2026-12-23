@@ -7,6 +7,7 @@ pyarrow==23.0.1
 requests==2.34.2
 lifelines==0.30.3
 streamlit==1.58.0
+altair==6.0.0
 # mcp: pin when installed (12/24, MCP tools)
 
 # Reproduction of pre-validation only (analysis/prototype)

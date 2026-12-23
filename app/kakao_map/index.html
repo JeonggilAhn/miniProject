@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
+  #wrap { position: relative; width: 100%; height: 100%; }
+  #map { width: 100%; height: 100%; }
+  #hint { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 10;
+          background: rgba(31,111,117,0.92); color: #fff; padding: 5px 12px; border-radius: 14px;
+          font-size: 13px; pointer-events: none; white-space: nowrap; }
+  #msg { padding: 16px; font-size: 14px; color: #333; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hint"></div>
+  <div id="map"></div>
+  <div id="msg" style="display:none"></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var COLOR = "#1F6F75";
+  var state = { map: null, marker: null, circle: null, hintTimer: null, clicks: 0,
+                bounds: { south: 37.41, north: 37.72, west: 126.76, east: 127.19 },
+                loadedKey: null, loading: false, lastCenterSig: null, lastMarkerSig: null };
+
+  function send(type, extra) {
+    var msg = { isStreamlitMessage: true, type: type };
+    for (var k in extra) { msg[k] = extra[k]; }
+    window.parent.postMessage(msg, "*");
+  }
+  function setHeight(h) { send("streamlit:setFrameHeight", { height: h }); }
+  function setValue(v) { send("streamlit:setComponentValue", { value: v, dataType: "json" }); }
+
+  function showMessage(text) {
+    document.getElementById("map").style.display = "none";
+    document.getElementById("hint").style.display = "none";
+    var el = document.getElementById("msg");
+    el.style.display = "block";
+    el.textContent = text;
+  }
+
+  function setHint(text, temporary) {
+    var h = document.getElementById("hint");
+    h.textContent = text;
+    if (state.hintTimer) { clearTimeout(state.hintTimer); state.hintTimer = null; }
+    if (temporary) {
+      state.hintTimer = setTimeout(function () { h.textContent = DEFAULT_HINT; }, 3000);
+    }
+  }
+  var DEFAULT_HINT = "지도를 클릭해 위치를 고르세요";
+
+  function inBox(lat, lng) {
+    var b = state.bounds;
+    return lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
+  }
+  function num(x) { return typeof x === "number" && isFinite(x); }
+
+  function showMarker(lat, lng) {
+    var pos = new kakao.maps.LatLng(lat, lng);
+    if (!state.marker) {
+      state.marker = new kakao.maps.Marker({ position: pos, map: state.map });
+      state.circle = new kakao.maps.Circle({
+        center: pos, radius: 45, strokeWeight: 3, strokeColor: COLOR, strokeOpacity: 1,
+        fillColor: COLOR, fillOpacity: 0.3, map: state.map
+      });
+    } else {
+      state.marker.setPosition(pos);
+      state.circle.setPosition(pos);
+    }
+  }
+
+  function clampCenter() {
+    var c = state.map.getCenter();
+    var b = state.bounds;
+    var lat = Math.min(Math.max(c.getLat(), b.south), b.north);
+    var lng = Math.min(Math.max(c.getLng(), b.west), b.east);
+    if (lat !== c.getLat() || lng !== c.getLng()) {
+      state.map.setCenter(new kakao.maps.LatLng(lat, lng));
+    }
+  }
+
+  function initMap(args) {
+    var b = args.bounds;
+    if (b && num(b.south) && num(b.north) && num(b.west) && num(b.east)) { state.bounds = b; }
+    var c = args.center;
+    var lat = (c && num(c[0])) ? c[0] : 37.5665;
+    var lng = (c && num(c[1])) ? c[1] : 126.978;
+    state.map = new kakao.maps.Map(document.getElementById("map"), {
+      center: new kakao.maps.LatLng(lat, lng),
+      level: num(args.level) ? args.level : 7
+    });
+    state.map.setMaxLevel(9);
+    state.map.setCursor("crosshair");
+    kakao.maps.event.addListener(state.map, "dragend", clampCenter);
+    kakao.maps.event.addListener(state.map, "idle", clampCenter);
+    kakao.maps.event.addListener(state.map, "click", function (ev) {
+      var ll = ev.latLng;
+      var la = ll.getLat(), lo = ll.getLng();
+      if (!inBox(la, lo)) {
+        setHint("서울 밖은 선택할 수 없습니다. 서울 안을 눌러 주세요.", true);
+        return;
+      }
+      state.clicks += 1;
+      showMarker(la, lo);
+      state.lastMarkerSig = null;
+      setHint(DEFAULT_HINT, false);
+      setValue({ lat: la, lng: lo, n: state.clicks });
+    });
+    setHint(DEFAULT_HINT, false);
+    applyView(args);
+  }
+
+  // args 의 center/marker 가 바뀌었을 때만 지도를 옮긴다 (사용자가 움직인 위치를 매 rerun 덮어쓰지 않음).
+  function applyView(args) {
+    var c = args.center, m = args.marker;
+    var cSig = (c && num(c[0]) && num(c[1])) ? c[0] + "," + c[1] : null;
+    var mSig = (m && num(m[0]) && num(m[1])) ? m[0] + "," + m[1] : null;
+    if (cSig && cSig !== state.lastCenterSig) {
+      state.lastCenterSig = cSig;
+      if (inBox(c[0], c[1])) {
+        state.map.setCenter(new kakao.maps.LatLng(c[0], c[1]));
+        if (num(args.level)) { state.map.setLevel(args.level); }
+      }
+    }
+    if (mSig && mSig !== state.lastMarkerSig) {
+      state.lastMarkerSig = mSig;
+      if (inBox(m[0], m[1])) { showMarker(m[0], m[1]); }
+    }
+  }
+
+  function loadSdk(key, args) {
+    state.loading = true;
+    var s = document.createElement("script");
+    s.src = "https://dapi.kakao.com/v2/maps/sdk.js?appkey=" + encodeURIComponent(key) + "&autoload=false";
+    s.onload = function () {
+      try {
+        kakao.maps.load(function () {
+          state.loading = false;
+          state.loadedKey = key;
+          initMap(args);
+          setHeight(args.height);
+        });
+      } catch (e) {
+        showMessage("지도를 불러오지 못했습니다. 주소를 직접 입력해 주세요.");
+      }
+    };
+    s.onerror = function () {
+      state.loading = false;
+      showMessage("지도를 불러오지 못했습니다. 주소를 직접 입력해 주세요.");
+    };
+    document.head.appendChild(s);
+  }
+
+  function onRender(args) {
+    args = args || {};
+    var h = num(args.height) ? args.height : 400;
+    args.height = h;
+    document.getElementById("wrap").style.height = h + "px";
+    setHeight(h);
+    if (!args.js_key) {
+      showMessage("지도를 사용할 수 없습니다. 주소를 직접 입력해 주세요.");
+      return;
+    }
+    if (state.map) { applyView(args); return; }
+    if (!state.loading) { loadSdk(String(args.js_key), args); }
+  }
+
+  window.addEventListener("message", function (event) {
+    var d = event.data;
+    if (d && d.type === "streamlit:render") { onRender(d.args); }
+  });
+  send("streamlit:componentReady", { apiVersion: 1 });
+  setHeight(400);
+})();
+</script>
+</body>
+</html>
