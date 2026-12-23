@@ -98,6 +98,7 @@ PARTIAL_ERR = {
     "model_load_failed": "위험 등급을 불러오지 못했습니다.",
     "sales_unmapped": "매출 참고를 불러오지 못했습니다.",
     "sales_error": "매출 참고를 불러오지 못했습니다.",
+    "sales_load_failed": "매출 참고를 불러오지 못했습니다.",
     "cohort_failed": "같은 조건 실측치를 불러오지 못했습니다.",
     "history_failed": "호실 이력을 불러오지 못했습니다.",
 }
@@ -108,8 +109,7 @@ SEOUL_BOX = {"south": 37.41, "north": 37.72, "west": 126.76, "east": 127.19}
 MAP_HEIGHT = 300
 MAP_LEVEL_SEARCHED = 4
 MAP_LEVEL_DEFAULT = 8
-NO_JS_KEY_MSG = ("카카오맵 JavaScript 키(KAKAO_JS_KEY)를 설정하고 카카오 콘솔 Web 플랫폼에 "
-                 "http://localhost:8501, http://127.0.0.1:8501을 등록해 주세요.")
+NO_JS_KEY_MSG = "지도를 사용할 수 없습니다. 주소를 직접 입력해 분석할 수 있습니다."
 _MAP_COMPONENT = None
 
 
@@ -679,6 +679,7 @@ def history_rows(h) -> list[dict]:
     """타임라인 행: 폐업 업소 + 지금 인허가 안 운영자들 + 지금. 시작 순서. 상호·월일은 없다.
 
     kind: closed(폐업) | operator(넘김) | now(지금 운영자).
+    지금 운영자 시작 연도는 숨긴다(12/22 보안 결정): 지금 행은 연도 없이, 바로 앞 운영자는 끝 연도 없이.
     """
     rows = []
     for e in (getattr(h, "entries", None) or ()):
@@ -692,9 +693,10 @@ def history_rows(h) -> list[dict]:
         for k in range(len(years) - 1):
             b = tenures[k] if k < len(tenures) else None
             kind_txt = "넘김" if (k < len(sure) and sure[k]) else "넘김(추정)"
-            rows.append({"kind": "operator", "start": str(years[k]), "end": str(years[k + 1]), "industry": ind,
+            end = str(years[k + 1]) if k + 1 < len(years) - 1 else ""
+            rows.append({"kind": "operator", "start": str(years[k]), "end": end, "industry": ind,
                          "badge": f"{OP_CHIP.get(b, '기간 미상')} · {kind_txt}", "short": b == "lt1y"})
-        rows.append({"kind": "now", "start": str(years[-1]), "end": "지금", "industry": ind,
+        rows.append({"kind": "now", "start": "", "end": "지금", "industry": ind,
                      "badge": "지금 영업 중", "short": False})
     elif getattr(h, "has_open_business", False) and (getattr(h, "level", None) != "building"
                                                      or getattr(h, "operator_scope", None) == "building"):

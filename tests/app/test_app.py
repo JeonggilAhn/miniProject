@@ -194,12 +194,12 @@ def test_no_js_key_shows_guide():
     at = AppTest.from_function(_picker_script, default_timeout=30).run()
     assert not at.exception
     t = "\n".join(i.value for i in at.info)
-    assert "KAKAO_JS_KEY" in t and "http://localhost:8501" in t and "http://127.0.0.1:8501" in t
+    assert "주소를 직접 입력" in t and "KAKAO_JS_KEY" not in t and "8501" not in t
 
 
 def test_first_screen_without_key_has_notice():
     at = AppTest.from_file("app/main.py", default_timeout=30).run()
-    assert not at.exception and "KAKAO_JS_KEY" in "\n".join(i.value for i in at.info)
+    assert not at.exception and "주소를 직접 입력" in "\n".join(i.value for i in at.info)
 
 
 def test_search_location_passed_to_map(fake_map):
@@ -536,3 +536,14 @@ def test_operator_chain_chips_and_summary():
     assert "이 자리를 거쳐 간 가게" in t and "지난 운영자 4명 중 2명이 1년 안에 넘김 · 서울 중국식 평균 18%" in t
     assert "창업 실패일 가능성" in t
     assert t.count("지금 인허가 안 운영자 교체") == 0  # 상세 중복 줄 제거
+
+
+def test_history_rows_hide_current_operator_start_year():
+    from types import SimpleNamespace
+    from app import screens
+    h = SimpleNamespace(entries=(), operator_years=(1997, 2003, 2004, 2019),
+                        operator_tenures=("ge3y", "lt1y", "ge3y"), operator_sure=(True, False, True),
+                        open_industry="일식", has_open_business=True, level="building", operator_scope="building")
+    rows = screens.history_rows(h)
+    assert [(r["start"], r["end"]) for r in rows] == [("1997", "2003"), ("2003", "2004"), ("2004", ""), ("", "지금")]
+    assert all("2019" not in (r["start"] + r["end"]) for r in rows)
