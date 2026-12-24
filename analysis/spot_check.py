@@ -406,6 +406,11 @@ def _road_key_of(addr: str) -> str:
 
 
 def event_list(spots: pd.DataFrame, worksheet_row) -> list[dict]:
+    """공개용: _events에서 기록 참조('rec')를 뺀 목록."""
+    return [{k: v for k, v in e.items() if k != "rec"} for e in _events(spots, worksheet_row)]
+
+
+def _events(spots: pd.DataFrame, worksheet_row) -> list[dict]:
     """워크시트 한 행의 판정 단위(`_candidates`)에서 이벤트를 뽑는다. 시점 오름차순.
 
     이벤트: (a) 폐업 = 개업 2015-01-01 이후인 폐업 기록, 시점 = 폐업 YYYY-MM.
@@ -423,13 +428,13 @@ def event_list(spots: pd.DataFrame, worksheet_row) -> list[dict]:
         o = pd.Timestamp(x["open"]) if x["open"] else None
         if not x["is_open"] and x["close"] and o is not None and o >= EVENT_SINCE:
             ev.append({"판정단위": level, "종류": "폐업", "시점": pd.Timestamp(x["close"]).strftime("%Y-%m"),
-                       "설명": f"{x['industry']} {o:%Y-%m} 개업"})
+                       "설명": f"{x['industry']} {o:%Y-%m} 개업", "rec": x})
         ys = [int(y) for y in (x.get("op_years") or "").split(",") if y] if x["is_open"] else []
         for prev, y in zip(ys, ys[1:]):
             if prev >= EVENT_SINCE.year:
                 od = f"{o:%Y-%m}" if o is not None else "?"
                 ev.append({"판정단위": level, "종류": "교체", "시점": str(y),
-                           "설명": f"{x['industry']} 인허가 {od}, {prev}~{y} 운영자"})
+                           "설명": f"{x['industry']} 인허가 {od}, {prev}~{y} 운영자", "rec": x})
     return sorted(ev, key=lambda e: e["시점"])
 
 
@@ -474,6 +479,119 @@ def summarize_events(path: Path, worksheet, max_no: int = 30) -> dict:
     return out
 
 
+# ---- 우연 일치 기준선(12/24): 서울시 점포이력 대신 우리 데이터의 같은 건물 전체 기록을 대리로 쓴다 ----
+NULL_SHIFTS = (-2, -1, 1, 2)
+NULL_END = pd.Timestamp("2026-06-30")
+NULL_FILE = "data/processed/spot_event_null.json"
+
+
+def proxy_events(recs: list[dict], skip: dict | None = None) -> dict:
+    """같은 건물 기록 전체(모든 층)에서 서울시가 보여 줄 만한 시점을 모은다. skip 기록은 뺀다.
+
+    open/close = (연,월) 목록(인허가 개업·폐업일), op = 연도 목록(영업 중 인허가의 운영자 교체 연도, 서울시에서는 폐업+개업으로 보임).
+    """
+    key = lambda r: None if r is None else (r["open"], r["close"], r["industry"], tuple(r["floors"]), r["area"])
+    sk = key(skip)
+    out = {"open": [], "close": [], "op": []}
+    for r in recs:
+        if sk is not None and key(r) == sk:
+            continue
+        if r["open"]:
+            out["open"].append((r["open"].year, r["open"].month))
+        if not r["is_open"] and r["close"]:
+            out["close"].append((r["close"].year, r["close"].month))
+        if r["is_open"]:
+            ys = [int(y) for y in (r.get("op_years") or "").split(",") if y]
+            out["op"] += ys[1:]
+    return out
+
+
+def event_matches(kind: str, when: str, pe: dict) -> bool:
+    """사람 대조 규칙을 기록 집합에 적용. 폐업: 시점 YYYY-MM 기준 +-6개월 안에 폐업(운영자 교체는 해당 연도가 창에 걸리면).
+    교체: 시점 연도에 개업·폐업·운영자 교체가 있으면."""
+    if kind == "교체":
+        y = int(when)
+        return any(a == y for a, _ in pe["open"] + pe["close"]) or y in pe["op"]
+    y, m = int(when[:4]), int(when[5:7])
+    t = y * 12 + m - 1
+    if any(abs(a * 12 + b - 1 - t) <= 6 for a, b in pe["close"]):
+        return True
+    lo, hi = (t - 6) // 12, (t + 6) // 12
+    return any(lo <= a <= hi for a in pe["op"])
+
+
+def shift_when(kind: str, when: str, s: int) -> str | None:
+    """s년 이동한 시점. 2015-01 이전이거나 2026-06 이후면 None."""
+    if kind == "교체":
+        y = int(when) + s
+        return str(y) if EVENT_SINCE.year <= y <= NULL_END.year else None
+    y, m = int(when[:4]) + s, int(when[5:7])
+    t = pd.Timestamp(year=y, month=m, day=1)
+    return f"{y}-{m:02d}" if EVENT_SINCE <= t <= NULL_END else None
+
+
+def null_trials(path: Path, spots: pd.DataFrame, ws: pd.DataFrame, max_no: int = 30) -> list[dict]:
+    """O/X 채워진 이벤트마다 {kind, true, excl, shifted(full), shifted_excl} 결과. 건물 기록은 road_key 전 층."""
+    d = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    d["번호"] = d["번호"].astype(int)
+    from core.history import _rec
+    trials = []
+    for _, r in ws[ws["번호"].astype(int) <= max_no].iterrows():
+        g = d[d["번호"] == int(r["번호"])]
+        evs = _events(spots, r)
+        if len(evs) != len(g) or any((e["종류"], e["시점"]) != (k, t) for e, k, t in zip(evs, g["종류"], g["시점"])):
+            raise ValueError(f"행 {r['번호']}: 이벤트 파일과 event_list 불일치")
+        rk = _road_key_of(str(r["도로명주소"]))
+        bld = [_rec(x) for _, x in spots[spots["road_key"] == rk].iterrows()] if rk else []
+        full = proxy_events(bld)
+        for e, mark in zip(evs, g["확인"]):
+            if mark not in ("O", "X"):
+                continue
+            ex = proxy_events(bld, skip=e["rec"])
+            t = {"kind": e["종류"], "human": mark == "O", "n_bld": len(bld),
+                 "true_full": event_matches(e["종류"], e["시점"], full),
+                 "true_excl": event_matches(e["종류"], e["시점"], ex), "shifts": {}}
+            for s in NULL_SHIFTS:
+                w = shift_when(e["종류"], e["시점"], s)
+                if w is not None:
+                    t["shifts"][s] = (event_matches(e["종류"], w, full), event_matches(e["종류"], w, ex))
+            trials.append(t)
+    return trials
+
+
+def summarize_null(trials: list[dict]) -> dict:
+    def rt(k, n):
+        lo, hi = wilson(k, n)
+        return {"k": k, "n": n, "rate": k / n if n else float("nan"), "ci95": [lo, hi]}
+    out = {"n_events": len(trials), "human": rt(sum(t["human"] for t in trials), len(trials)), "by_kind": {}}
+    for kind in (None, "교체", "폐업"):
+        ts = [t for t in trials if kind is None or t["kind"] == kind]
+        o = {"n_events": len(ts),
+             "true_full": rt(sum(t["true_full"] for t in ts), len(ts)),
+             "true_excl_own": rt(sum(t["true_excl"] for t in ts), len(ts)),
+             "human": rt(sum(t["human"] for t in ts), len(ts)), "shift": {}}
+        for s in NULL_SHIFTS:
+            u = [t["shifts"][s] for t in ts if s in t["shifts"]]
+            o["shift"][str(s)] = {"full": rt(sum(a for a, _ in u), len(u)), "excl_own": rt(sum(b for _, b in u), len(u))}
+        u = [v for t in ts for v in t["shifts"].values()]
+        o["shift_pooled"] = {"full": rt(sum(a for a, _ in u), len(u)), "excl_own": rt(sum(b for _, b in u), len(u))}
+        out["by_kind"]["전체" if kind is None else kind] = o
+    return out
+
+
+def print_null(r: dict) -> None:
+    f = lambda t: f"{t['k']}/{t['n']} = {t['rate']:.1%} [{t['ci95'][0]:.1%}, {t['ci95'][1]:.1%}]"
+    print(f"우연 일치 기준선 (이벤트 {r['n_events']}건, 사람 대조 {f(r['human'])})")
+    for g, o in r["by_kind"].items():
+        print(f"[{g}] 이벤트 {o['n_events']}건 | 사람 {f(o['human'])}")
+        print(f"  대리 기록 참 시점(자기 기록 포함) {f(o['true_full'])}")
+        print(f"  대리 기록 참 시점(자기 기록 제외) {f(o['true_excl_own'])}")
+        for s, v in o["shift"].items():
+            print(f"  이동 {int(s):+d}년  전체기록 {f(v['full'])} | 자기 제외 {f(v['excl_own'])}")
+        p = o["shift_pooled"]
+        print(f"  이동 합산 전체기록 {f(p['full'])} | 자기 제외 {f(p['excl_own'])}")
+
+
 def print_event_summary(path: Path, worksheet: Path) -> None:
     r = summarize_events(path, worksheet)
     lo, hi = r["ci95"]
@@ -503,6 +621,14 @@ def main():
     root = Path(__file__).resolve().parent.parent
     out = root / "data/processed/spot_check_30.csv"
     ev_path = root / EVENT_FILE
+    if "--event-null" in sys.argv:
+        import json
+        f = pd.read_parquet(root / "data/processed/spots.parquet")
+        ws = pd.read_csv(out, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+        res = summarize_null(null_trials(ev_path, f, ws))
+        print_null(res)
+        (root / NULL_FILE).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+        return
     if "--event-summary" in sys.argv:
         print_event_summary(ev_path, out)
         return
@@ -520,7 +646,8 @@ def main():
                 r = ws[ws["번호"] == no].iloc[0]
                 ev = event_list(f, r)
                 lv = _candidates(f, _road_key_of(str(r["도로명주소"])), "", int(float(r["층"])), float(r["면적"]))[0]
-                print(f"[{no}] {r['도로명주소'].split('(')[0].strip()} | {lv} | 이벤트 {len(ev)}")
+                addr = f" | {r['도로명주소'].split('(')[0].strip()}" if "--show-address" in sys.argv else ""
+                print(f"[{no}] {r['자치구']} | {r['층']}층 | {lv}{addr} | 이벤트 {len(ev)}")
                 for i, e in enumerate(ev, 1):
                     print(f"  {i}. {e['종류']} {e['시점']} ({e['설명']})")
         return

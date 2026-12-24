@@ -100,12 +100,12 @@ def test_spots_has_no_name_or_raw_address_columns():
 
 
 def test_key_parsing():
-    assert road_key("서울특별시 노원구 상계로 12, 1층 (상계동)") == "노원구|상계로|12-0"
-    assert road_key("서울특별시 구로구 고척로40길 13-3, 1층 101호 (고척동)") == "구로구|고척로40길|13-3"
+    assert road_key("서울특별시 가상구 예시로 12, 1층 (가상동)") == "가상구|예시로|12-0"
+    assert road_key("서울특별시 가상구 예시로40길 13-3, 1층 101호 (가상동)") == "가상구|예시로40길|13-3"
     assert road_key(np.nan) is None
-    assert jibun_key("서울특별시 종로구 종로2가 8-4 ") == "종로구|종로2가|8-4"
-    assert parse_floors("서울특별시 종로구 삼일대로15길 16 (관철동,1,2층)") == [1, 2]
-    assert parse_floors("서울특별시 종로구 종로 51, 지하2층 B211-1호") == [-2]
+    assert jibun_key("서울특별시 가상구 예시2가 8-4 ") == "가상구|예시2가|8-4"
+    assert parse_floors("서울특별시 가상구 시험대로15길 16 (예시동,1,2층)") == [1, 2]
+    assert parse_floors("서울특별시 가상구 시험로 51, 지하2층 B211-1호") == [-2]
     assert parse_floors("서울특별시 중구 x로 3, B1층") == [-1] and parse_floors("서울특별시 중구 x로 3") == []
 
 
