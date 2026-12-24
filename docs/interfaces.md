@@ -425,6 +425,16 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 - 리허설 점검 `python -m core.rehearsal [--addresses data/<파일>] [--industry] [--floor] [--area]`: 키 3종을 프로세스 환경에서 빼고 네트워크를 막은 채 `data/demo_addresses.txt`의 데모 주소를 validate → geocode(캐시) → run → apply_tier(회원·비회원) → render_report(일반·시연)로 돌린다. 출력은 '데모 k: OK/FAIL <코드>'만(주소 없음), FAIL이나 네트워크 시도가 있으면 종료 코드 1.
 - 화면 오류 문구에 환경 변수 이름을 쓰지 않는다(`no_key`·`auth`는 "주소 검색 키 설정을 확인해 주세요.").
 
+### 3.12 12/24 업종별 같은 조건 실측 (기능 ① 보조)
+
+- 목적: "이 자리에서 다른 업종이면?"에 반사실 등급 없이 **과거 실측치**로 답한다. 주소와 무관한 같은 조건 칸(면적 구간 × 지상/지하) 값이며 이 자리의 예측이 아니다.
+- `core.types.IndustryRate(industry: Industry, n: int, rate_2y: float | None, is_mine: bool)`. `rate_2y`는 n < 30(`SMALL_N`)이면 None.
+- `Cohort.by_industry: tuple[IndustryRate, ...] | None = None`: 사용자 면적 구간·지상/지하가 같은 7개 업종, 업종 순서는 `INDUSTRIES` 고정 순서(정렬하지 않음, 색·순위로 우열을 만들지 않기 위해). `core.cohort.build_by_industry(table, industry, area, floor)`(industry는 is_mine용), `run`에서 `by_area`와 같이 채우고 실패하면 None(로그만).
+- tier: guest는 None(`apply_tier`), 시연 모드는 그대로(주소 정보 없음).
+- 리포트(member): 섹션 `by_industry` "같은 면적·지상/지하의 업종별 실측" — 업종마다 "{업종} {rate:.1f}% ({n:,}곳)", n<30이면 "{업종} 표본 부족 ({n}곳)", 내 업종 끝에 " ← 선택한 업종", 마지막 줄 고정 "업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. 업종 선택은 경험·자금·상권 수요가 더 크게 좌우합니다."
+- 화면: '면적이 다를 때' 옆(더 알아보기 안)에 같은 형식의 가로 막대, 내 업종 강조, 같은 안내 문장(해요체). 비회원은 잠금 카드 항목 이름에 '업종별 비교' 추가.
+- CLI `report --json`은 리포트 섹션을 그대로 내므로 별도 필드 없음.
+
 ## 4. 계산 정의
 
 ### 4.1 요인 기여 (3.3)
