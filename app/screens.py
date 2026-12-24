@@ -1,6 +1,7 @@
 """화면 조각. unsafe_allow_html 은 쓰지 않고 모든 문자열은 escape 한다."""
 from __future__ import annotations
 
+import logging
 import math
 import re
 from pathlib import Path
@@ -925,8 +926,10 @@ def _sheet_data(result, report) -> str:
     from app.sheet import consult_sheet_html
     try:
         return consult_sheet_html(result, report, _demo())
-    except Exception:
-        return "<!DOCTYPE html><meta charset=utf-8><p>상담용 한 장을 만들지 못했습니다.</p>"
+    except Exception as e:
+        logging.getLogger(__name__).warning("sheet_failed %s", type(e).__name__)  # 유형만, 메시지·주소 없음
+        return ('<!DOCTYPE html><html lang="ko"><meta charset="utf-8">'
+                "<p>상담용 한 장을 만들지 못했습니다. 화면의 '노트 내려받기'를 써 주세요.</p></html>")
 
 
 def render_questions(result, report, secs, guest: bool = False) -> None:
@@ -1014,7 +1017,8 @@ def by_industry_chart(rows) -> alt.LayerChart:
         "하한": [float(v) if v is not None and r.rate_2y is not None else None for v, r in zip(lo, rows)],
         "상한": [float(v) if v is not None and r.rate_2y is not None else None for v, r in zip(hi, rows)],
         "내 업종": [bool(r.is_mine) for r in rows],
-        "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족")
+        "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None
+                  else ("3곳 미만" if (r.n is None or r.n < 3) else "표본 부족"))
                  + (" · 내 업종" if r.is_mine else "") for r in rows],
     })
     # label sits right of the interval line so the whisker never covers the number

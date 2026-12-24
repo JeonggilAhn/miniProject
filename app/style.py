@@ -147,6 +147,9 @@ div[class*="st-key-tlrow_now"] [class*="st-key-tlb_"] p { color: #1E5F8A; font-w
   .st-key-hero_pctlabel p { text-align: left; }
   /* narrow screens: scale the whole page one step down so long sentences wrap less (keeps relative sizes) */
   [data-testid="stMainBlockContainer"] { zoom: 0.9; }
+  /* undo the narrow zoom on the map iframe (1/0.9) so click coordinates inside it stay true */
+  [data-testid="stMainBlockContainer"] [data-testid="stCustomComponentV1"],
+  [data-testid="stMainBlockContainer"] iframe[title*="kakao_map"] { zoom: 1.1111; }
 }
 </style>"""
 
