@@ -16,9 +16,24 @@ _WS = re.compile(r"\s+")
 _FIELDS = ("road_key", "jibun_key", "gu", "dong_code", "dong_name", "lat", "lng")
 
 
+_SEOUL_PREFIXES = ("서울특별시", "서울시", "서울")
+
+
+def _squash(address: str) -> str:
+    return _WS.sub(" ", (address or "").replace("　", " ")).strip()
+
+
 def normalize_address(address: str) -> str:
-    """Same whitespace cleanup geocode() uses for its query."""
-    return _WS.sub(" ", address or "").strip()
+    """Cache key form: whitespace collapsed (full-width too), leading 서울특별시/서울시/서울 dropped."""
+    text = _squash(address)
+    for prefix in _SEOUL_PREFIXES:
+        if text.startswith(prefix + " "):
+            return text[len(prefix):].strip()
+    return text
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def cache_dir() -> Path:
@@ -26,8 +41,19 @@ def cache_dir() -> Path:
 
 
 def cache_path(address: str) -> Path:
-    digest = hashlib.sha256(normalize_address(address).encode("utf-8")).hexdigest()[:16]
-    return cache_dir() / f"{digest}.json"
+    return cache_dir() / f"{_digest(normalize_address(address))}.json"
+
+
+def _candidate_paths(address: str) -> list[Path]:
+    """New key first, then keys of files built before prefix stripping (whitespace-only key, with prefixes)."""
+    core = normalize_address(address)
+    keys = [core, _squash(address)] + [f"{p} {core}" for p in _SEOUL_PREFIXES]
+    seen: list[Path] = []
+    for k in keys:
+        path = cache_dir() / f"{_digest(k)}.json"
+        if path not in seen:
+            seen.append(path)
+    return seen
 
 
 def save(address: str, loc: Location) -> Path:
@@ -59,8 +85,8 @@ def _valid(data) -> bool:
 
 def load(address: str) -> Location | None:
     try:
-        path = cache_path(address)
-        if not path.is_file():
+        path = next((p for p in _candidate_paths(address) if p.is_file()), None)
+        if path is None:
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
         if not _valid(data):

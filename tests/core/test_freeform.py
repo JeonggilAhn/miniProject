@@ -130,7 +130,7 @@ def test_bad_text(text, code):
 
 
 @pytest.mark.parametrize("status,code", [(401, "auth"), (403, "auth"), (429, "quota"), (404, "model"),
-                                         (400, "model"), (500, "error")])
+                                         (400, "bad_request"), (500, "error")])
 def test_http_errors(status, code):
     with pytest.raises(FreeformError) as e:
         parse_freeform(SECRET_SENTENCE, post=make_post(Resp(status=status, raw={"error": "gsk_TESTKEY123"})))
@@ -314,3 +314,13 @@ def test_non_finite_area_ignored_and_decimal_not_truncated():
     assert f_part.area is None and freeform.AREA_UNCERTAIN_NOTE in f_part.notes
     f_exact = to_fill({"area_value": 20.5, "area_unit": "pyeong"}, "가상로 12 20.5평 카페")
     assert f_exact.area == 67.8
+
+
+def test_rejected_values_listed_as_blank():
+    from core.freeform import to_fill
+    for data in ({"area_value": 0, "area_unit": "m2"}, {"area_value": 9999, "area_unit": "m2"}):
+        f = to_fill(data)
+        assert f.area is None
+        assert "면적" in [n for n in f.notes if "비워 둔 칸" in n][0]
+    f = to_fill({"floor": 99})
+    assert f.floor is None and "층" in [n for n in f.notes if "비워 둔 칸" in n][0]

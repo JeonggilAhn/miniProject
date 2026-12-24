@@ -58,7 +58,7 @@ SYSTEM_PROMPT = (
 
 
 class FreeformError(Exception):
-    """code: empty | too_long | no_key | auth | quota | timeout | model | bad_response | error."""
+    """code: empty | too_long | no_key | auth | quota | timeout | model | bad_request | bad_response | error."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -139,6 +139,12 @@ def _fmt(value: float) -> str:
     return f"{value:g}"
 
 
+def _blank_names(address, floor, area, industry, franchise) -> list[str]:
+    """Names of fields that end up empty in the returned FormFill (rejected values count as empty)."""
+    return [name for name, v in (("주소", address), ("층", floor), ("면적", area), ("업종", industry),
+                                 ("가맹", franchise)) if v is None]
+
+
 def to_fill(data, text: str | None = None) -> FormFill:
     """Post-process untrusted Groq JSON into a validated FormFill. Pure.
 
@@ -202,10 +208,7 @@ def to_fill(data, text: str | None = None) -> FormFill:
     area_uncertain = area is None and area_mentioned
     if area_uncertain:
         notes.append(AREA_UNCERTAIN_NOTE)
-    blanks = [name for name, v in (("주소", address), ("층", floor), ("면적", None if area_uncertain else area),
-                                   ("업종", industry), ("가맹", franchise)) if v is None]
-    if area_uncertain and area is None:
-        blanks = [b for b in blanks if b != "면적"]
+    blanks = _blank_names(address, floor, area, industry, franchise)
     if blanks:
         notes.append(f"문장에 없어 비워 둔 칸: {', '.join(blanks)}. 직접 골라 주세요.")
 
@@ -218,8 +221,10 @@ def _status_error(status: int) -> FreeformError:
         return FreeformError("auth")
     if status == 429:
         return FreeformError("quota")
-    if status in (400, 404):
+    if status == 404:
         return FreeformError("model")
+    if status == 400:
+        return FreeformError("bad_request")
     return FreeformError("error")
 
 
