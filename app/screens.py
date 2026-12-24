@@ -788,6 +788,17 @@ def _shows_operator_count(h) -> bool:
                 or getattr(h, "n_operator_changes", None) is not None)
 
 
+def no_floor_note(h) -> str:
+    """12/24: 층 정보 없는 폐업 기록은 호실·층 수에서 뺐다는 안내. 없으면 빈 문자열."""
+    n = getattr(h, "no_floor_closed", None)
+    if not n:
+        return ""
+    m = getattr(h, "no_floor_closed_before_2010", None)
+    paren = f"(그중 2010년 이전 개업 {m}곳)" if m else ""
+    return (f"이 건물에 층 정보가 없는 폐업 기록 {n}곳{paren}은 호실·층 수에 넣지 않았어요. "
+            "오래된 인허가는 주소에 층이 없는 경우가 많아요.")
+
+
 def render_facts(result) -> None:
     """이 자리 이야기: 제목 한 줄 + 숫자 타일 3칸 + 판정 단위·영업 중 한 줄."""
     h = result.history
@@ -814,7 +825,10 @@ def render_facts(result) -> None:
                             st.markdown(esc(sub))
         if not open_list_rows(h) and _shows_operator_count(h):
             st.caption(OPERATOR_COUNT_NOTE)
-        body = [line.rstrip(".") for line in story_body(h)
+        note = no_floor_note(h)
+        if note:
+            st.caption(note)
+        body =[line.rstrip(".") for line in story_body(h)
                 if not line.startswith(("문을 닫은", "폐업 기록"))]
         st.caption(" · ".join([LEVEL_LABEL.get(h.level, "확인 불가")] + [esc(x) for x in body]))
         render_open_list(h)

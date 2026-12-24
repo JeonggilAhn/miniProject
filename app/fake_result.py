@@ -132,6 +132,8 @@ class SpotHistory:
     floor_areas: Optional[tuple] = None
     operator_years: Optional[tuple] = None
     operator_sure: Optional[tuple] = None
+    no_floor_closed: Optional[int] = None
+    no_floor_closed_before_2010: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -281,7 +283,8 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         )
     if history.level != "none":
         if "건물" in addr:
-            history = replace(history, level="building")
+            history = replace(history, level="building",
+                              no_floor_closed=9, no_floor_closed_before_2010=7)
         elif "같은층" in addr:
             history = replace(history, level="floor", floor_areas=(40.0, 58.2))
         if "교체" in addr and history.level != "building":

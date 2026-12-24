@@ -950,3 +950,21 @@ def test_map_msg_hides_address_when_demo_toggled_later(fake_map):
 def test_narrow_width_css_rule():
     from app import style
     assert "@media (max-width: 640px)" in style.CSS and "flex-wrap: wrap !important" in style.CSS
+
+
+def test_no_floor_note_unit():
+    h = N(no_floor_closed=9, no_floor_closed_before_2010=7)
+    t = screens.no_floor_note(h)
+    assert "층 정보가 없는 폐업 기록 9곳(그중 2010년 이전 개업 7곳)은" in t
+    assert "<" not in t
+    assert "(그중" not in screens.no_floor_note(N(no_floor_closed=9, no_floor_closed_before_2010=None))
+    assert "(그중" not in screens.no_floor_note(N(no_floor_closed=9, no_floor_closed_before_2010=0))
+    assert screens.no_floor_note(N(no_floor_closed=None)) == ""
+    assert screens.no_floor_note(N(no_floor_closed=0)) == ""
+    assert screens.no_floor_note(N()) == ""
+
+
+def test_no_floor_note_screen():
+    t = _clean(_run("노원로 건물"))
+    assert "층 정보가 없는 폐업 기록 9곳(그중 2010년 이전 개업 7곳)은 호실·층 수에 넣지 않았어요" in t
+    assert "층 정보가 없는 폐업 기록" not in _clean(_run("노원로 1"))
