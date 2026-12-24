@@ -366,7 +366,7 @@ class Report:
 
 ```python
 class FreeformError(Exception):
-    code: str   # "empty" | "too_long" | "no_key" | "auth" | "quota" | "timeout" | "model" | "bad_response" | "error"
+    code: str   # "empty" | "too_long" | "no_key" | "auth" | "quota" | "timeout" | "model" | "bad_request" | "bad_response" | "error"
 
 @dataclass(frozen=True)
 class FormFill:
@@ -382,7 +382,7 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 ```
 
 - 입력: 제어문자 제거·공백 정리 후 빈 문자열이면 `empty`, 200자 초과면 `too_long`. 문장은 **로그·저장·캐시 금지**, 예외 메시지에도 넣지 않는다.
-- 호출: `https://api.groq.com/openai/v1/chat/completions`, 모델 `GROQ_MODEL` 환경값 또는 기본값, `temperature=0`, JSON 응답 모드, 타임아웃 10초. 401·403 `auth`, 429 `quota`, 404·모델 오류 `model`, 그 외 `error`. JSON이 아니거나 형식이 다르면 `bad_response`.
+- 호출: `https://api.groq.com/openai/v1/chat/completions`, 모델 `GROQ_MODEL` 환경값 또는 기본값, `temperature=0`, JSON 응답 모드, 타임아웃 10초. 401·403 `auth`, 429 `quota`, 404·모델 오류 `model`, 400 `bad_request`(12/24 CTO L3), 그 외 `error`. JSON이 아니거나 형식이 다르면 `bad_response`.
 - Groq는 원문 값만 뽑는다(`area_value`·`area_unit` 등). **평→㎡ 환산, 범위 검증, 업종 확정은 코드가** 한다. 각 값은 `core/validate.py`의 항목별 함수(`clean_address`·`check_floor`·`check_area`·`check_industry`·`check_franchise`, 폼·CLI와 같은 경계)를 통과해야 채운다. 통과 못 하면 None.
 - **추측 금지**: 문장에 없는 값은 None(빈칸). 예외는 사용자 결정 3가지 — 업종은 7개 중 가장 가까운 것, 반지하는 지하 1층, 체인 브랜드 이름은 가맹 "예".
 - `notes` 규칙(이것만): 평 환산 "20평을 66.1㎡로 바꿨어요." / 반지하 "반지하는 지하 1층으로 봤어요." / 업종 근사 "업종은 딱 맞는 것이 없어 가장 가까운 경양식으로 골랐어요." / 브랜드로 가맹 판단 "체인 이름이 있어 가맹점으로 봤어요." / 빈칸 "문장에 없어 비워 둔 칸: 층, 면적. 직접 골라 주세요." 브랜드 이름·원래 업종 단어는 notes에 넣지 않는다.
