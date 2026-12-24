@@ -1,4 +1,4 @@
-"""이 자리, 괜찮을까? 화면. 실행: streamlit run app/main.py"""
+"""이 가게 자리, 괜찮을까? 화면. 실행: streamlit run app/main.py"""
 import os
 import sys
 from pathlib import Path
@@ -17,7 +17,7 @@ if os.environ.get("SITE_FAKE_BACKEND") != "1":
         pass
 
 _ASSETS = Path(__file__).resolve().parent / "assets"
-st.set_page_config(page_title="이 자리, 괜찮을까?", page_icon=str(_ASSETS / "logo_icon.png"), layout="wide")
+st.set_page_config(page_title="이 가게 자리, 괜찮을까?", page_icon=str(_ASSETS / "logo_icon.png"), layout="wide")
 try:
     from app import backend_adapter  # noqa: E402
 except ImportError:

@@ -112,7 +112,7 @@ def test_adapter_fill_never_raises(monkeypatch):
 
 
 def test_floor_widget_values():
-    assert screens._floor_widget_values(-3) == ("지하 2층 이하", None)
+    assert screens._floor_widget_values(-3) == ("지하 2층 이하", 3)
     assert screens._floor_widget_values(-1) == ("지하 1층", None)
     assert screens._floor_widget_values(2) == ("2층", None)
     assert screens._floor_widget_values(7) == ("4층 이상", 7)

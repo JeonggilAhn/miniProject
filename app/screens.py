@@ -28,6 +28,7 @@ AREA_DEFAULT = 30.0
 FLOOR_CHOICES = ("지하 2층 이하", "지하 1층", "1층", "2층", "3층", "4층 이상")
 FLOOR_VALUE = {"지하 2층 이하": -2, "지하 1층": -1, "1층": 1, "2층": 2, "3층": 3}
 FLOOR_HIGH_MAX = 20
+FLOOR_BASEMENT_MAX = 3  # core.validate.check_floor 가 받는 가장 깊은 지하(-3)
 UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
 OPERATOR_NOTE = ("운영자 교체는 영업 신고의 대표자 변경(양도·상속·법인 대표 변경 포함)이며, 장사가 잘돼서 넘긴 경우와 "
                  "어려워서 넘긴 경우를 구분하지 못합니다. 실제보다 많게 나올 수 있습니다.")
@@ -258,9 +259,9 @@ FF_DONE = "채운 값을 확인하고 살펴보기를 눌러 주세요."
 
 
 def _floor_widget_values(f: int) -> tuple[str, int | None]:
-    """층 정수 -> (층 버튼 라벨, 4층 이상 숫자 칸 값 또는 None)."""
+    """층 정수 -> (층 버튼 라벨, 숫자 칸 값). 숫자 칸은 4층 이상(층)·지하 2층 이하(깊이), 나머지는 None."""
     if f <= -2:
-        return "지하 2층 이하", None
+        return "지하 2층 이하", min(abs(int(f)), FLOOR_BASEMENT_MAX)
     if f >= 4:
         return "4층 이상", min(int(f), FLOOR_HIGH_MAX)
     return floor_label(f), None
@@ -284,10 +285,7 @@ def fill_form_from_text() -> None:
     if f.floor is None:
         st.session_state["floor_pill"] = None
     else:
-        label, high = _floor_widget_values(int(f.floor))
-        st.session_state["floor_pill"] = label
-        if high is not None:
-            st.session_state["floor_high"] = high
+        _set_floor_state(int(f.floor))
     st.session_state.pop("area_pending", None)
     st.session_state.pop("area_auto", None)
     st.session_state["area_input"] = None if f.area is None else min(max(float(f.area), 5.0), 1000.0)
@@ -335,7 +333,7 @@ def render_header() -> tuple[str, bool]:
         with left:
             with st.container(key="brand"):
                 st.image(str(LOGO_PATH), width=220)
-            st.markdown("#### 이 자리, 괜찮을까?")
+            st.markdown("#### 이 가게 자리, 괜찮을까?")
             st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 살펴봐요")
         with right:
             with st.popover("설정", icon=":material/tune:", width="stretch", key="settings_pop"):
@@ -371,19 +369,25 @@ def render_form() -> dict | None:
     # 기본값은 session_state로만 둔다 (default=와 같이 쓰면 콜백이 값을 바꿀 때 Streamlit 경고)
     for k, v in (("floor_pill", "1층"), ("franchise_btn", "아니오"), ("industry_pill", INDUSTRIES[0])):
         st.session_state.setdefault(k, v)
-    # 문장 채우기·지도 선택이 값을 넣으면 form_gen이 바뀐다. 새 폼이라 손으로 치다 만 값이 덮어쓰지 않는다.
-    with st.form(f"site_form_{st.session_state.get('form_gen', 0)}", border=False):
+    # 12/24: st.form을 쓰지 않는다. 층 버튼을 눌러야 숫자 칸이 나타나는데, 폼 안의 위젯은 눌러도 다시 실행되지
+    # 않기 때문이다. 폼 밖의 일반 위젯은 값이 바뀔 때(칸을 벗어나거나 Enter) session_state에 반영되므로
+    # 층 버튼을 누르는 순간 주소 칸 입력이 먼저 확정돼 사라지지 않는다. 채우기·지도 선택은 session_state 키를
+    # 위젯을 그리기 전에 바꾸므로 그대로 동작한다.
+    with st.container(key="siteform"):
         address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 가상로 12",
                                 key="addr_input")
-        c_fp, c_fh = st.columns([4, 1.2], vertical_alignment="bottom")
+        c_fp, c_fh = st.columns([3.5, 1.5], vertical_alignment="bottom")
         with c_fp:
             floor_pick = st.pills("층", FLOOR_CHOICES, selection_mode="single", key="floor_pill")
-        with c_fh:
-            floor_high = st.number_input("4층 이상이면 몇 층", min_value=4, max_value=FLOOR_HIGH_MAX, value=4,
-                                         step=1, key="floor_high",
-                                         help="4층 이상을 골랐을 때만 적용돼요.")
-            st.caption("4층 이상을 골랐을 때만 적용돼요.")
-        floor = None if floor_pick is None else floor_from_choice(floor_pick, floor_high)
+        floor_num = None
+        with c_fh:  # 숫자 칸은 '4층 이상'·'지하 2층 이하'를 골랐을 때만
+            if floor_pick == "4층 이상":
+                floor_num = st.number_input("몇 층", min_value=4, max_value=FLOOR_HIGH_MAX, step=1,
+                                            key="floor_high")
+            elif floor_pick == "지하 2층 이하":
+                floor_num = st.number_input("지하 몇 층", min_value=2, max_value=FLOOR_BASEMENT_MAX, step=1,
+                                            key="floor_bdepth")
+        floor = None if floor_pick is None else floor_from_choice(floor_pick, floor_num)
         c_area, c_fr = st.columns([1, 1.4])
         if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
             st.session_state["area_input"] = st.session_state.pop("area_pending")
@@ -397,8 +401,8 @@ def render_form() -> dict | None:
                                              key="franchise_btn")
         industry = st.pills("업종", INDUSTRIES, selection_mode="single",
                             format_func=lambda x: f"{INDUSTRY_ICON.get(x, '')} {x}", key="industry_pill")
-        st.caption("주소는 카카오로 전송돼요. 이름·연락처 등 개인정보는 입력하지 마세요.")
-        submitted = st.form_submit_button("살펴보기", type="primary", width="stretch", key="submit_btn")
+        st.caption("주소는 카카오로 전송돼 검색에만 쓰여요. 이름·연락처는 적지 마세요.")
+        submitted = st.button("살펴보기", type="primary", width="stretch", key="submit_btn")
     if st.session_state.get("area_reset_note"):
         st.caption(f"새 주소라 앞 주소에서 가져온 면적 대신 기본값 {AREA_DEFAULT:g}㎡로 분석했어요. "
                    "계약서 면적으로 바꿔 다시 살펴보세요.")
@@ -437,13 +441,23 @@ def stale_auto_area(address: str, area: float) -> bool:
     return bool(auto) and str(address).strip() != auto[0] and abs(float(area) - auto[1]) < 1e-9
 
 
-def floor_from_choice(pick: str | None, high: int | float | None) -> int:
-    """버튼 선택 -> 층 정수. '4층 이상'은 숫자 칸 값(4~20), 지하 2층 이하는 -2.
+def floor_from_choice(pick: str | None, num: int | float | None) -> int:
+    """버튼 선택 -> 층 정수. '4층 이상'은 숫자 칸 값(4~20), '지하 2층 이하'는 -(숫자 칸 값, 2~3), 없으면 -2.
 
     선택 해제(None)는 호출 전에 빈 칸 경고로 걸러지므로, 여기서 1층으로 돌려주는 것은 안전망일 뿐이다."""
     if pick == "4층 이상":
-        return int(min(max(int(high or 4), 4), FLOOR_HIGH_MAX))
+        return int(min(max(int(num or 4), 4), FLOOR_HIGH_MAX))
+    if pick == "지하 2층 이하":
+        return -int(min(max(int(num or 2), 2), FLOOR_BASEMENT_MAX))
     return FLOOR_VALUE.get(pick, 1)
+
+
+def _set_floor_state(f: int) -> None:
+    """층 정수 -> 층 버튼·숫자 칸 session_state (위젯을 그리기 전·콜백에서만)."""
+    label, num = _floor_widget_values(int(f))
+    st.session_state["floor_pill"] = label
+    if num is not None:
+        st.session_state["floor_bdepth" if label == "지하 2층 이하" else "floor_high"] = num
 
 
 def floor_label(f: int) -> str:
@@ -452,14 +466,7 @@ def floor_label(f: int) -> str:
 
 def set_floor_and_reanalyze(floor: int) -> None:
     """층 버튼을 바꾸고 다음 실행에서 분석을 다시 한다 (버튼 콜백)."""
-    f = int(floor)
-    if f <= -2:
-        st.session_state["floor_pill"] = "지하 2층 이하"
-    elif f >= 4:
-        st.session_state["floor_pill"] = "4층 이상"
-        st.session_state["floor_high"] = min(f, FLOOR_HIGH_MAX)
-    else:
-        st.session_state["floor_pill"] = floor_label(f)
+    _set_floor_state(int(floor))
     st.session_state["reanalyze"] = True
 
 
@@ -513,13 +520,15 @@ def render_area_notice(result) -> None:
     areas = area_mismatch(result)
     if not areas:
         return
-    shown = " · ".join(f"{a:g}㎡" for a in areas)
-    st.info(f"같은 층 기록 면적: {shown}. 면적이 다르면 같은 호실로 보지 않습니다. "
-            "계약서·건축물대장 면적으로 다시 분석해 보세요.")
-    cols = st.columns(len(areas))
-    for i, (col, a) in enumerate(zip(cols, areas)):
-        with col:
-            st.button(f"{a:.1f}㎡로 다시 분석", key=f"reanalyze_{i}", on_click=set_area_and_reanalyze, args=(a,))
+    mine = float(result.query.area)
+    with st.container(key="areanotice"):
+        st.markdown(f"**입력한 {esc(f'{mine:g}')}㎡와 이 층 기록 면적이 달라요.** 기록 면적으로 다시 볼까요?")
+        cols = st.columns([1] * len(areas) + [4 - len(areas)], vertical_alignment="center")
+        for i, a in enumerate(areas):
+            with cols[i]:
+                st.button(f"{a:g}㎡", key=f"reanalyze_{i}", on_click=set_area_and_reanalyze,
+                          args=(a,), width="stretch", help="이 면적으로 다시 분석")
+        st.caption("같은 호실인지는 계약서·건축물대장 면적으로 확인해 주세요.")
 
 
 def mark_analyzed() -> None:
@@ -899,7 +908,7 @@ def _lines(section, skip=()) -> None:
 
 def note_markdown(report) -> str:
     """내려받기용 노트. render_report 결과 문장만 (상호·원문 입력 없음)."""
-    out = ["# 이 자리, 괜찮을까? 노트", ""]
+    out = ["# 이 가게 자리, 괜찮을까? 노트", ""]
     for s in report.sections:
         out.append(f"## {s.title}")
         out.extend(f"- {line}" for line in s.lines)
