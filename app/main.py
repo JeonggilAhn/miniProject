@@ -42,7 +42,9 @@ if st.session_state.get("applied_view") not in (None, (tier, demo)):
         if new.status == "ok":
             st.session_state["outcome"] = new
         else:
-            st.warning("보기를 바꾸지 못해 이전 결과를 그대로 보여 드려요. 잠시 뒤 다시 바꿔 보세요.")
+            # 다른 보기(시연 설정)로 만든 이전 결과를 남기지 않는다: 지우고 다시 분석하게 한다
+            st.session_state.pop("outcome", None)
+            st.warning("보기를 바꾸지 못했어요. 이전 결과는 지웠으니 분석을 다시 눌러 주세요.")
 st.session_state["applied_view"] = (tier, demo)
 
 outcome = st.session_state.get("outcome")
