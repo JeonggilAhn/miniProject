@@ -294,3 +294,20 @@ def test_render_report_zero_cohort_no_nan(art_env):
     empty = replace(full, cohort=replace(full.cohort, n=0, rate_2y=float("nan"), small_sample=True))
     out = text_of(render_report(empty))
     assert "nan%" not in out and "업소 기록이 없습니다" in out
+
+
+def test_no_floor_sentence_member_guest_and_cli(art_env):
+    from dataclasses import replace
+    from core.cli import _history_dict
+    full = run(Q, LOC)
+    assert "층 정보가 없는" not in text_of(render_report(full))  # None -> no sentence
+    full = replace(full, history=replace(full.history, no_floor_closed=4, no_floor_closed_before_2010=3))
+    want = ("이 건물에 층 정보가 없는 폐업 기록 4곳(그중 2010년 이전 개업 3곳)은 "
+            "호실·층 수에 넣지 않았습니다.")
+    for tier in ("member", "guest"):
+        t = apply_tier(full, tier)
+        assert t.history.no_floor_closed == 4 and t.history.no_floor_closed_before_2010 == 3
+        hist = [s for s in render_report(t).sections if s.key == "history"][0]
+        assert hist.lines[-1] == want
+    d = _history_dict(full.history)
+    assert d["no_floor_closed"] == 4 and d["no_floor_closed_before_2010"] == 3

@@ -124,6 +124,15 @@ def _history_line(h: SpotHistory, industry: str, demo: bool = False) -> str:
     return "기록된 음식점·카페 이력이 없습니다."
 
 
+def no_floor_sentence(h: SpotHistory) -> str | None:
+    """3.10 고정 문구. 건수만, 연도·상호 없음."""
+    if not h.no_floor_closed:
+        return None
+    m = h.no_floor_closed_before_2010 or 0
+    return (f"이 건물에 층 정보가 없는 폐업 기록 {h.no_floor_closed}곳(그중 2010년 이전 개업 {m}곳)은 "
+            "호실·층 수에 넣지 않았습니다.")
+
+
 OPERATOR_NOTE = ("운영자 교체는 영업 신고의 대표자 변경(양도·상속·법인 대표 변경 포함)이며, "
                  "장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. "
                  "법인 대표 변경까지 세어 실제보다 많게 나올 수 있습니다.")
@@ -312,6 +321,9 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         if result.tier != "guest":
             hl.extend(_open_list_lines(h) or _operator_lines(h))
             hl.extend(_floor_area_lines(h, q.area))
+        nf = no_floor_sentence(h)
+        if nf:
+            hl.append(nf)
     else:
         hl = ["호실 이력을 불러오지 못했습니다."]
     secs.append(Section("history", "호실 이력 요약", tuple(hl)))

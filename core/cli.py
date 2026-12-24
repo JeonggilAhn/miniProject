@@ -63,6 +63,8 @@ def _history_dict(h: SpotHistory, demo: bool = False) -> dict:
         "operator_years": None if demo else years,
         "entries": entries,
         "n_open": h.n_open,
+        "no_floor_closed": h.no_floor_closed,
+        "no_floor_closed_before_2010": h.no_floor_closed_before_2010,
         "open_businesses": ([{"area": b.area, "industry": b.industry, "n_changes": b.n_changes}
                              for b in h.open_businesses] if h.open_businesses else None),
     }
