@@ -22,6 +22,7 @@ LEVEL_LABEL = {"spot": "이 호실 기준", "floor": "같은 층 기준 (호실 
 AREA_TOL = 0.15
 AREA_DEFAULT = 30.0
 # 12/23: 층은 버튼으로. 데이터상 1층 69%, 지하 1층 13.5%, 2층 11.3%, 3층 2.0%, 4층 이상 2.6%.
+# '지하 2층 이하'는 -2로 묶고, '4층 이상'은 별도 숫자 칸(4~FLOOR_HIGH_MAX)에서 층을 받는다.
 FLOOR_CHOICES = ("지하 2층 이하", "지하 1층", "1층", "2층", "3층", "4층 이상")
 FLOOR_VALUE = {"지하 2층 이하": -2, "지하 1층": -1, "1층": 1, "2층": 2, "3층": 3}
 FLOOR_HIGH_MAX = 20
@@ -259,7 +260,7 @@ def _floor_widget_values(f: int) -> tuple[str, int | None]:
 
 
 def fill_form_from_text() -> None:
-    """'폼 채우기' 버튼 콜백. 폼 위젯 session_state 만 바꾼다 (위젯이 그려지기 전이라 가능). 문장은 남기지 않는다."""
+    """'폼 채우기' 처리. 폼 위젯 session_state 만 바꾼다 (위젯이 그려지기 전이라 가능). 문장은 남기지 않는다."""
     from app import backend_adapter
     res = backend_adapter.fill_from_text(st.session_state.get("ff_text", ""))
     if res.status != "ok" or res.fill is None:
@@ -298,7 +299,10 @@ def render_freeform() -> None:
             st.text_area("문장", max_chars=200, key="ff_text", label_visibility="collapsed", height=80,
                          placeholder="예: 가상로 12 1층 20평 일식집, 개인 가게")
             st.caption(FF_NOTICE)
-            st.form_submit_button("폼 채우기", key="ff_btn", on_click=fill_form_from_text)
+            filled = st.form_submit_button("폼 채우기", key="ff_btn")
+        if filled:  # 아래 폼 위젯은 아직 안 그려졌으므로 같은 실행에서 값을 넣을 수 있다
+            with st.spinner("문장을 읽는 중이에요…"):
+                fill_form_from_text()
         msg = st.session_state.get("ff_msg")
         if msg:
             kind, lines = msg
@@ -376,6 +380,7 @@ def render_form() -> dict | None:
         c_area, c_fr = st.columns([1, 1.4])
         if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
             st.session_state["area_input"] = st.session_state.pop("area_pending")
+        # 면적 기본값도 session_state로만 둔다 (value=None 은 위젯 기본값을 두지 않는다는 뜻이라 경고가 안 난다).
         st.session_state.setdefault("area_input", AREA_DEFAULT)
         with c_area:
             area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, step=1.0, key="area_input", value=None,
@@ -426,7 +431,9 @@ def stale_auto_area(address: str, area: float) -> bool:
 
 
 def floor_from_choice(pick: str | None, high: int | float | None) -> int:
-    """버튼 선택 -> 층 정수. 선택 해제(None)는 호출 전에 빈 칸 경고로 걸러져 1층 대체값은 안전망일 뿐, '4층 이상'은 숫자 칸(4~20)."""
+    """버튼 선택 -> 층 정수. '4층 이상'은 숫자 칸 값(4~20), 지하 2층 이하는 -2.
+
+    선택 해제(None)는 호출 전에 빈 칸 경고로 걸러지므로, 여기서 1층으로 돌려주는 것은 안전망일 뿐이다."""
     if pick == "4층 이상":
         return int(min(max(int(high or 4), 4), FLOOR_HIGH_MAX))
     return FLOOR_VALUE.get(pick, 1)

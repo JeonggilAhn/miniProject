@@ -38,12 +38,6 @@ def _load_backend():
     # 12/23 CTO: core 를 못 불러오면 가짜로 넘어가지 않는다 (다른 conda 환경에서 가짜 숫자가 뜬 사고).
     missing = [n for n in _NAMES if n not in found]
     raise ImportError("core backend unavailable: " + ", ".join(missing))
-    from app import fake_result as fk  # noqa: unreachable, kept for reference
-    funcs = {n: getattr(fk, n) for n in _NAMES}
-    for n in _OPTIONAL:  # 지도 함수만 진짜가 있으면 그대로 쓴다
-        if n in found:
-            funcs[n] = found[n]
-    return funcs, True
 
 
 _FUNCS, USING_FAKE = _load_backend()
