@@ -921,7 +921,15 @@ CHECK_ITEMS = ("권리금 금액·포함 항목", "시설 인수 목록", "비�
 CHECK_TRIGGER = "권리금"
 
 
-def render_questions(report, secs, guest: bool = False) -> None:
+def _sheet_data(result, report) -> str:
+    from app.sheet import consult_sheet_html
+    try:
+        return consult_sheet_html(result, report, _demo())
+    except Exception:
+        return "<!DOCTYPE html><meta charset=utf-8><p>상담용 한 장을 만들지 못했습니다.</p>"
+
+
+def render_questions(result, report, secs, guest: bool = False) -> None:
     sec = secs.get("questions")
     if sec is None:
         return
@@ -947,8 +955,14 @@ def render_questions(report, secs, guest: bool = False) -> None:
                     for j, item in enumerate(CHECK_ITEMS):
                         st.checkbox(item, key=f"chk_{j}")
     if getattr(report, "downloadable", True):
-        st.download_button("노트 내려받기", data=note_markdown(report), file_name="site_note.md",
-                           mime="text/markdown", key="dl_note")
+        b1, b2, _ = st.columns([1.3, 1.8, 2], gap="small")
+        with b1:
+            st.download_button("노트 내려받기", icon=":material/description:", data=note_markdown(report), file_name="site_note.md",
+                               mime="text/markdown", key="dl_note", width="stretch")
+        with b2:
+            st.download_button("상담용 한 장 내려받기", data=_sheet_data(result, report),
+                               file_name="site_sheet.html", mime="text/html", key="dl_sheet",
+                               icon=":material/print:", width="stretch")
 
 
 def by_area_chart(rows) -> alt.LayerChart:
@@ -1324,7 +1338,7 @@ def render_result(outcome) -> None:
     render_facts(result)
     render_area_notice(result)
     render_floor_notice(result)
-    render_questions(report, secs, _guest(result))
+    render_questions(result, report, secs, _guest(result))
     if _guest(result):
         render_lock()
     else:
