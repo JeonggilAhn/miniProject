@@ -250,7 +250,7 @@ def render_input_card(collapsed: bool) -> dict | None:
 
 
 FF_NOTICE = ("입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. "
-             "이 앱은 저장하지 않고, Groq 쪽 보관은 Groq 정책을 따라요. 이름·전화번호는 쓰지 마세요.")
+             "이 앱은 저장하지 않고, Groq도 보관하지 않도록(Zero Data Retention) 설정했어요. 이름·전화번호는 쓰지 마세요.")
 FF_FAIL = "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요."
 FF_EMPTY = "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
 FF_CODE_MSG = {"empty": "문장을 입력해 주세요.", "too_long": "문장은 200자 이하로 입력해 주세요."}
