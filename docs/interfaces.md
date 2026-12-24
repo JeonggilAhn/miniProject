@@ -350,7 +350,7 @@ class Report:
 ### 3.7 화면의 tier·시연 모드 (12/23)
 - 머리말 오른쪽 설정 버튼(`st.popover`, 아이콘 `:material/tune:`): "보기 전환(시연)" 회원/비회원(key `view_tier`, 기본 회원)과 "시연 모드" 스위치(key `demo_mode`, 기본 끔). 계정·저장 없음.
 - 값이 바뀌면 마지막 입력으로 `analyze(raw, tier, demo_mode)`를 다시 부릅니다(전체 결과는 보관하지 않는 규칙 유지).
-- 비회원 화면: 히어로(폐업률·10칸·등급 칩), 숫자 타일 3칸, 질문 1개는 보임. 운영자 타임라인·질문 2번째부터·더 알아보기·매출 패널은 빠지고 잠금 카드 하나("회원이면 볼 수 있어요" + 가려진 항목 이름)를 보여 줍니다. 숫자·등급은 회원과 같습니다.
+- 비회원 화면: 히어로(폐업률·10칸·등급 칩), 숫자 타일 3칸, 질문 1개는 보임(12/24 CTO L8 확인: 설계로 유지, 상세도 기준 tier 가설이라 비회원은 첫 질문만). 운영자 타임라인·질문 2번째부터·더 알아보기·매출 패널은 빠지고 잠금 카드 하나("회원이면 볼 수 있어요" + 가려진 항목 이름)를 보여 줍니다. 숫자·등급은 회원과 같습니다.
 - 숫자 타일 2번째 칸이 폐업 목록(`entries`)에 기대는 경우(운영자 기간 정보 없음) 비회원은 "-"와 "회원 보기"로 표시합니다.
 - 시연 모드: 한 줄 요약 바도 "자치구 + 도로명 · 층"까지만(번지·행정동 없음). 리포트·노트는 `render_report(demo_mode=True)` 문장을 씁니다. 타임라인 연도 칸은 순서("1번째", "지금")로 바꿉니다(12/23 보안 검토 반영). CLI `history --demo`도 연도(`operator_years`, `since_year`, 폐업 업소 `open_year`)를 빼고 `n_operators`만 냅니다.
 - 타임라인 아래 고지: "지금 운영자를 평가하는 정보가 아니에요. 공공데이터를 연결한 결과라 실제와 다를 수 있어요."
@@ -394,7 +394,7 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 
 - `backend_adapter`: `freeform_available() -> bool`, `fill_from_text(text) -> FillResult(status: "ok"|"error", fill, code)` (예외를 던지지 않음, 문장 기록 안 함). 가짜(`fake_result`)에도 같은 두 함수.
 - 위치: 입력 카드 맨 위 `st.expander("문장으로 입력하기 (선택)")`, 접힌 상태. 분석 후 요약 바 상태(카드 숨김)에서는 그리지 않는다. `freeform_available()`이 False면 아예 그리지 않는다.
-- 내용: 문장 칸(최대 200자) + "폼 채우기" 버튼(콜백에서 폼 위젯 session_state를 채움) + 안내 한 줄 "입력한 문장은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 저장하지 않아요. 이름·전화번호는 쓰지 마세요."
+- 내용: 문장 칸(최대 200자) + "폼 채우기" 버튼(12/24 L4: 콜백 대신 같은 실행에서 스피너와 함께 채움) + 안내 한 줄(문구는 3.9가 대체, 12/24 보안 M1로 다시 고침)
 - 채우기: FormFill의 None 칸은 **폼에서도 비운다**(층 버튼 선택 없음, 면적 칸 빈 값, 업종 선택 없음, 가맹 선택 없음). 값이 있는 칸만 바꾼다. 결과 아래 notes + "채운 값을 확인하고 살펴보기를 눌러 주세요."
 - 실패: `empty`·`too_long`은 그 이유, 나머지는 "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요." 모든 칸이 None이면 "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
 - 폼: 층·면적·업종·가맹 중 비어 있는 칸이 있으면 "살펴보기"에서 분석하지 않고 "비어 있는 칸: 층, 면적. 골라 주세요." 안내(지금까지 층 선택 해제 = 1층이던 동작도 이 안내로 바뀜).
@@ -405,7 +405,7 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 - **질문 3 "직전 업소"**: 폐업일이 가장 늦은 업소(개업일 순 마지막이 아님).
 - **질문 7 문구**: "(임대 조건, 건물 문제 등)" 범위를 넣는다. 질문 카드 아래 고정 안내: "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않아요. 상대가 답하지 않을 수 있어요."
 - **같은 조건 설명**: "업종·면적·층이 같은"이 아니라 "업종·면적 구간·지상/지하가 같은"(층 번호·가맹·자치구는 등급에만 반영).
-- **Groq**: `_clean_text`에서 전화번호(`01x-xxxx-xxxx` 등, 하이픈·공백·점 허용)와 이메일을 `[연락처]`로 바꾼 뒤 전송. 주소는 정리된 원문에 Groq가 준 주소 핵심(도로명/지번 토큰)이 실제로 있을 때만, 면적 숫자는 원문에 그 숫자가 있을 때만 채운다(아니면 None). 안내 문구: "이 앱은 문장을 저장하지 않아요. Groq 쪽 보관은 Groq 정책을 따라요. 이름·전화번호는 쓰지 마세요." 범위 밖·단위 없음 면적은 "면적을 확인하지 못했어요" 안내(빈칸 안내와 구분).
+- **Groq**: `_clean_text`에서 전화번호(`01x-xxxx-xxxx` 등, 하이픈·공백·점 허용)와 이메일을 `[연락처]`로 바꾼 뒤 전송. 주소는 정리된 원문에 Groq가 준 주소 핵심(도로명/지번 토큰)이 실제로 있을 때만, 면적 숫자는 원문에 그 숫자가 있을 때만 채운다(아니면 None). 안내 문구(12/24 보안 M1): "입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 이 앱은 저장하지 않고, Groq 쪽 보관은 Groq 정책을 따라요. 이름·전화번호는 쓰지 마세요." 시연 모드에서는 문장 칸과 지도를 숨긴다. 범위 밖·단위 없음 면적은 "면적을 확인하지 못했어요" 안내(빈칸 안내와 구분).
 - **모델 버전**: `model_meta.sklearn_version`과 설치 버전의 major.minor가 다르면 `model_load_failed`(로그에는 두 버전만).
 - **시연 모드**: 지도 선택 성공 문구에 주소를 넣지 않는다("주소 칸에 입력했어요").
 - **예시 주소**: 화면 placeholder·README·SKILL 예시는 실재하지 않는 주소(예: "가상로 12")를 쓴다. 커밋 파일(문서·테스트)에 실제 주소와 그 가게의 운영자 연도를 두지 않는다. 실데이터 회귀 테스트 주소는 `data/` 아래 파일(`data/processed/regression_cases.json`, 커밋 안 함)에서 읽고 없으면 skip.
@@ -416,6 +416,13 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 - `SpotHistory.no_floor_closed: int | None = None`: 같은 건물(같은 road_key, road_key가 없는 기록은 같은 jibun_key)의 폐업 기록 중 `floors`가 비어 있는 수. level이 spot·floor·building일 때만 채우고 0이면 None. 비회원에게도 보임(건수만, 연도·상호 없음). 시연 모드도 그대로.
 - `no_floor_closed_before_2010: int | None = None`: 그중 2010년 이전 개업 수(문구용).
 - 리포트 이력 섹션 끝 고정 문구: "이 건물에 층 정보가 없는 폐업 기록 {n}곳(그중 2010년 이전 개업 {m}곳)은 호실·층 수에 넣지 않았습니다." 화면도 같은 뜻의 캡션(해요체)을 이력 타일 아래에.
+- 운영자 교체 확실 표기 `sure_note(n, sure)`: n>0이고 sure>0이면 `(확실 k번)`, n>0이고 sure=0이면 `(모두 추정)`, n=0이거나 sure가 None(비회원)이면 빈 문자열. 같은 규칙이 `core/pipeline.py`와 `app/screens.py`에 두 벌 있고 `tests/core/test_pipeline.py`의 동일성 테스트로 묶었다(합치기는 발표 뒤).
+
+### 3.11 12/24 최종 보안 검토 반영
+
+- `core.pipeline` 고정 문장: `QUESTIONS_CAVEAT` = "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않습니다. 상대가 답하지 않을 수 있습니다."(질문 섹션 마지막 줄, 회원·비회원), `HISTORY_CAVEAT` = "지금 운영자를 평가하는 정보가 아닙니다. 공공데이터를 연결한 결과라 실제와 다를 수 있습니다."(회원·비시연에서 운영자 줄이나 영업 중 목록이 나갈 때 이력 섹션 끝). 질문 섹션 마지막 줄은 번호 없는 안내다.
+- 시연 모드: 영업 중 가게 목록(면적·업종·교체 수) 대신 `OPEN_COUNT_DEMO` = "같은 층에 영업 중인 업소가 {n}곳 있습니다."만, 화면도 같은 뜻 한 줄. CLI `--demo`는 `open_businesses: null`(곳 수는 `n_open`).
+- 화면 오류 문구에 환경 변수 이름을 쓰지 않는다(`no_key`·`auth`는 "주소 검색 키 설정을 확인해 주세요.").
 
 ## 4. 계산 정의
 
@@ -437,7 +444,7 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 6. 테스트 fixture에는 손으로 계산한 정답을 넣습니다.
 
 ### 4.3 호실 판정·확인 질문 (3.2)
-- 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 붙는 순서는 1·2·3·4·7·8·5·6입니다(12/23 실제 구현 기준). 규칙 번호 순서로 붙입니다.
+- 판정 규칙 4단계와 질문 규칙 6개는 기획서 3.2 그대로 따릅니다. 질문은 최대 4개이고, 붙는 순서는 1·2·3·4·7·8·5·6입니다(12/23 실제 구현 기준).
 - 판정 수준: 도로명 키 같은 층 후보 → 없으면 지번 키 → 그래도 없으면 같은 건물 다른 층(`building`). 같은 층 후보가 모두 면적 범위 밖이어도 `floor`(12/22 변경). `building` 판정이면 `building_floors`(이 건물에 기록된 층)를 채워 화면이 '○층으로 다시 분석' 버튼을 띄웁니다(12/23). `spot`·`floor`에 영업 중 인허가가 2곳 이상이면 운영자 필드는 비우고 `open_businesses`(가게별 면적·업종·교체 수, 면적 순 최대 5곳, 상호·연도 없음)와 `n_open`을 채웁니다(12/23, 약 15%의 칸). 비회원은 `open_businesses=None`. 질문 1~3은 `spot`에서만, 질문 5는 `floor`에서만 발동합니다. `n_closed`는 2015년 이전 개업 업소도 세지만, `mean_months`는 아래 기준만 씁니다.
 - 규칙 3 문구는 조사 문제를 피해 "직전 업소도 같은 업종({업종})이었습니다. 남은 설비와 권리금 조건을 확인하세요."로 씁니다.
 - 기본 질문(12/23 결정): 판정이 `spot`·`floor`·`building`이고 `n_closed >= 1`인데 규칙 질문이 하나도 붙지 않으면 "{판정 단위}에서 업소 {n}곳이 문을 닫았습니다. 문을 닫은 이유(임대 조건, 건물 문제 등)를 임대인·중개사에게 확인하세요." 한 개를 붙인다. 판정 단위 문구는 이력 요약과 같게(이 호실 / 같은 층 / 같은 건물). 폐업 0곳·`none`이면 붙이지 않는다. 번호는 8, "규칙 질문"은 1·2·3·4·7만 센다(호실 미확정 안내인 규칙 5·6은 floor·building에서 항상 붙으므로 세지 않음). 순서는 규칙 5 앞.
@@ -460,7 +467,7 @@ python -m core.cli history --address "<주소>" --floor 1 --area 30 [--demo] [--
 | 명령 | 출력 | MCP 설계상 도구 |
 |---|---|---|
 | `report` | `render_report(apply_tier(run(...), tier), demo_mode)`의 섹션 제목·문장. `--json`이면 `{"sections":[{"key","title","lines"}], "tier", "errors"}` | `site_report` |
-| `history` | `SpotHistory` 요약: level, n_closed, mean_months, baseline_months, since_year, has_open_business, n_operator_changes, n_operators, operator_years(지금 운영자 시작 연도까지), entries의 업종·연·개월(정수). `--demo`면 연도 항목은 null | `get_spot_history` |
+| `history` | `SpotHistory` 요약: level, n_closed, mean_months, baseline_months, since_year, has_open_business, n_operator_changes, n_operators, operator_years(지금 운영자 시작 연도까지), entries의 업종·연·개월(정수), no_floor_closed, no_floor_closed_before_2010, n_open, open_businesses, notice(`HISTORY_CAVEAT` + 교체가 있으면 `OPERATOR_NOTE`). `--demo`면 연도 항목과 open_businesses는 null | `get_spot_history` |
 
 - 인자는 모두 `validate_input`을 거칩니다. 주소는 1건만 받습니다.
 - 상호, 인허가번호, 변경일, 대표자명, 원주소 문자열, 카카오 원응답은 출력하지 않습니다(코드값·숫자·템플릿 문장만).
@@ -468,7 +475,7 @@ python -m core.cli history --address "<주소>" --floor 1 --area 30 [--demo] [--
 - 키 값은 출력하지 않습니다. 키는 `core.load_runtime_keys()`로 읽습니다.
 
 ### 5.1 데모 캐시 (5.6 보안)
-- `scripts/build_demo_cache.py --addresses <파일>`: 데모 주소 5건을 `geocode`해 `Location` 파생 값(road_key, jibun_key, gu, dong_code, dong_name, lat, lng)만 `<SITE_DATA_DIR, 기본 프로젝트의 data/processed>/demo_cache/<sha256(정규화 주소)[:16]>.json`에 저장. 주소 원문·카카오 원응답은 저장하지 않음(road_key·jibun_key는 주소에서 나온 키라 사실상 주소 정보). 정규화는 공백 정리뿐이라 데모 때는 빌드한 문자열 그대로 입력. 주소 목록 파일은 `data/` 아래에 둠(커밋 안 함).
+- `scripts/build_demo_cache.py --addresses <파일>`: 데모 주소 5건을 `geocode`해 `Location` 파생 값(road_key, jibun_key, gu, dong_code, dong_name, lat, lng)만 `<SITE_DATA_DIR, 기본 프로젝트의 data/processed>/demo_cache/<sha256(정규화 주소)[:16]>.json`에 저장. 주소 원문·카카오 원응답은 저장하지 않음(road_key·jibun_key는 주소에서 나온 키라 사실상 주소 정보). 정규화(12/24 CTO L7): 전각·연속 공백 정리, 앞의 `서울특별시 `·`서울시 `·`서울 ` 제거. 그래서 접두어만 다른 입력은 같은 캐시로 맞는다. 조회는 새 키를 먼저 찾고 없으면 옛 키(공백 정리만)로 찾는다. 주소 목록 파일은 `data/` 아래에 둠(커밋 안 함).
 - `geocode`는 카카오 호출이 실패(`error`·`timeout`·`quota`·`no_key`)하면 같은 해시의 데모 캐시가 있을 때 그 값을 반환합니다. `not_found`·`outside_seoul`은 캐시를 보지 않습니다. 12/23 검토: `auth`(401·403, 시연 당일 키 문제)도 캐시로 폴백합니다.
 - 캐시는 데모 5건만. 일반 주소는 저장하지 않습니다.
 
