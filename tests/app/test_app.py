@@ -64,7 +64,7 @@ def test_normal():
     assert not at.exception
     t = _clean(at)
     assert "2,039곳" in t and "28.0%" in t and "높음" in t
-    assert len(at.get("vega_lite_chart")) == 3  # 면적별, 가게가 버틴 기간, 폐업 시기 (픽토그램은 아이콘)
+    assert len(at.get("vega_lite_chart")) == 4  # 면적별, 업종별, 가게가 버틴 기간, 폐업 시기 (픽토그램은 아이콘)
     assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
     assert "2017년 안" in t and "6개월 영업하고 문을 닫았어요" in t
     assert "평균 8.4개월 영업" in t and "폐업 3곳, 평균 8.4개월" in t
@@ -424,7 +424,43 @@ def test_by_area_shown_and_hidden(monkeypatch):
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     at = _run("노원로 1")
     assert not at.exception and "면적이 다르면?" not in _text(at)
-    assert len(at.get("vega_lite_chart")) == 2
+    assert len(at.get("vega_lite_chart")) == 3  # 업종별, 가게가 버틴 기간, 폐업 시기
+
+
+def test_by_industry_member_shown():
+    at = _run("노원로 1")
+    t = _text(at)
+    assert not at.exception
+    assert "업종이 다르면? (과거 실제 기록)" in t
+    assert screens.BY_INDUSTRY_CAPTION in t
+    assert any("업종이 다를 때" in e.label for e in at.expander)  # 더 알아보기 제목
+    assert len(at.get("vega_lite_chart")) == 4
+    # 코어 리포트 섹션 문장이 화면에 한 번 더 나오지 않는다
+    assert "선택한 업종" not in t and "표본 부족 (25곳)" not in t
+
+
+def test_by_industry_chart_order_mine_and_small_sample():
+    from app import fake_result
+    q = fake_result.validate_input({"address": "노원로 1", "floor": 1, "area": 30.0,
+                                    "industry": "일식", "franchise": False})
+    rows = fake_result.run(q, fake_result.geocode("노원로 1")).cohort.by_industry
+    assert [r.industry for r in rows] == list(screens.INDUSTRIES)
+    spec = screens.by_industry_chart(rows).to_dict()
+    ds = next(iter(spec["datasets"].values()))
+    assert [d["업종"] for d in ds] == list(screens.INDUSTRIES)  # 정렬하지 않음
+    assert [d["업종"] for d in ds if d["내 업종"]] == ["일식"]
+    assert [d["라벨"] for d in ds if d["업종"] == "중국식"] == ["표본 부족"]
+    assert spec["layer"][0]["encoding"]["x"]["scale"]["domain"] == [0, 1]
+
+
+def test_by_industry_guest_hidden_demo_shown():
+    at = _run("노원로 1")
+    _set_view(at, tier="비회원")
+    g = _text(at)
+    assert "업종이 다르면?" not in g and "업종별 비교" in g
+    assert len(at.get("vega_lite_chart")) == 0
+    at = _set_view(_run("노원로 1"), tier="회원", demo=True)
+    assert "업종이 다르면? (과거 실제 기록)" in _text(at)
 
 
 def test_download_and_checkboxes():

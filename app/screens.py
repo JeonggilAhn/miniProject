@@ -952,7 +952,7 @@ def by_area_chart(rows) -> alt.LayerChart:
     base = alt.Chart(data).encode(
         y=alt.Y("면적:N", sort=list(data["면적"]), title=None, axis=alt.Axis(labelAngle=0)),
         x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None,
-                scale=alt.Scale(domain=[0, max(0.05, float(data["폐업률"].max()) * 1.45)])),
+                scale=alt.Scale(domain=[0, 1])),  # same 0-100% axis as the industry chart beside it
         tooltip=["면적", "라벨"],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, size=18).encode(
@@ -961,6 +961,32 @@ def by_area_chart(rows) -> alt.LayerChart:
     )
     text = base.mark_text(align="left", dx=4, fontSize=12, color="#1B2433").encode(text="라벨:N")
     return (bars + text).properties(height=230)
+
+
+BY_INDUSTRY_CAPTION = ("업종별 과거 2년 내 폐업률이에요. 다른 업종을 골랐을 때의 예측이 아니에요. "
+                       "업종 선택은 경험·자금·상권 수요가 더 크게 좌우해요.")
+
+
+def by_industry_chart(rows) -> alt.LayerChart:
+    """업종 순서는 입력 그대로(정렬 안 함). 표본 부족 업종은 막대 없이 문구만."""
+    data = pd.DataFrame({
+        "업종": [str(r.industry) for r in rows],
+        "폐업률": [float(r.rate_2y) if r.rate_2y is not None else 0.0 for r in rows],
+        "내 업종": [bool(r.is_mine) for r in rows],
+        "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족")
+                 + (" · 내 업종" if r.is_mine else "") for r in rows],
+    })
+    base = alt.Chart(data).encode(
+        y=alt.Y("업종:N", sort=list(data["업종"]), title=None, axis=alt.Axis(labelAngle=0)),
+        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None,
+                scale=alt.Scale(domain=[0, 1])),
+        tooltip=["업종", "라벨"],
+    )
+    bars = base.mark_bar(cornerRadiusEnd=4, size=14).encode(
+        color=alt.condition(alt.datum["내 업종"], alt.value(PRIMARY), alt.value("#BFE2F7")),
+    )
+    text = base.mark_text(align="left", dx=4, fontSize=12, color="#1B2433").encode(text="라벨:N")
+    return (bars + text).properties(height=250)
 
 
 def _survival_block(c) -> None:
@@ -979,14 +1005,30 @@ def render_charts(result) -> None:
     if c is None:
         return
     rows = getattr(c, "by_area", None)
-    if rows:
+    ind_rows = None if _guest(result) else getattr(c, "by_industry", None)
+    if rows or ind_rows:
         left, right = st.columns(2)
         with left:
-            with st.container(key="panel_area"):
-                st.markdown("**면적이 다르면? (과거 실제 기록)**")
-                st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률이에요. 조건을 바꾸면 위험이 줄어든다는 뜻은 아니에요.")
-                st.altair_chart(by_area_chart(rows), width="stretch")
+            if rows:
+                with st.container(key="panel_area"):
+                    st.markdown("**면적이 다르면? (과거 실제 기록)**")
+                    st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률이에요. 조건을 바꾸면 위험이 줄어든다는 뜻은 아니에요.")
+                    st.altair_chart(by_area_chart(rows), width="stretch")
+            else:
+                with st.container(key="panel_surv"):
+                    st.markdown("**같은 조건 가게가 버틴 기간**")
+                    _survival_block(c)
         with right:
+            if ind_rows:
+                with st.container(key="panel_industry"):
+                    st.markdown("**업종이 다르면? (과거 실제 기록)**")
+                    st.caption(BY_INDUSTRY_CAPTION)
+                    st.altair_chart(by_industry_chart(ind_rows), width="stretch")
+            else:
+                with st.container(key="panel_surv"):
+                    st.markdown("**같은 조건 가게가 버틴 기간**")
+                    _survival_block(c)
+        if rows and ind_rows:
             with st.container(key="panel_surv"):
                 st.markdown("**같은 조건 가게가 버틴 기간**")
                 _survival_block(c)
@@ -1132,7 +1174,7 @@ def period_ko(period: str | None) -> str:
 
 SALES_TAG = "·업종 평균 · 영업 중 점포 기준 · 수익 아님"  # 앞에 "상권" 또는 "동네"
 LOCK_TITLE = "회원이면 볼 수 있어요"
-LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "매출 참고")
+LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "업종별 비교", "매출 참고")
 
 
 def sales_area_label(sales, demo: bool = False) -> str:
@@ -1190,7 +1232,7 @@ def render_lock() -> None:
 def render_more(result, secs) -> None:
     """접힌 '더 알아보기': 차트·실측 문장·이력 상세·등급 근거·서울시 링크."""
     c, r = result.cohort, result.risk
-    with st.expander("더 알아보기 · 면적이 다를 때 · 가게가 버틴 기간 · 데이터 기준"):
+    with st.expander("더 알아보기 · 면적이 다를 때 · 업종이 다를 때 · 가게가 버틴 기간 · 데이터 기준"):
         render_charts(result)
         if c is not None and c.timing:
             labels = TIMING_LABELS[: len(c.timing)]

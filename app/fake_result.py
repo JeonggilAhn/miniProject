@@ -66,6 +66,14 @@ class AreaRate:
 
 
 @dataclass(frozen=True)
+class IndustryRate:
+    industry: str
+    n: int
+    rate_2y: Optional[float]
+    is_mine: bool
+
+
+@dataclass(frozen=True)
 class Cohort:
     industry: str
     area_bin: str
@@ -77,6 +85,7 @@ class Cohort:
     survival: Optional[dict]
     timing: Optional[tuple]
     by_area: Optional[tuple] = None
+    by_industry: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -261,6 +270,10 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         AreaRate(b, n, r, b == mine) for b, n, r in (
             ("<20", 640, 0.31), ("20~33", 2039, 0.28), ("33~50", 900, 0.24),
             ("50~100", 420, 0.165), ("100+", 12, None))))
+    cohort = replace(cohort, by_industry=tuple(
+        IndustryRate(ind, n, r, ind == query.industry) for ind, n, r in (
+            ("한식", 5200, 0.27), ("분식", 1800, 0.31), ("경양식", 640, 0.24), ("일식", 980, 0.22),
+            ("중국식", 25, None), ("호프·치킨", 410, 0.26), ("카페", 3100, 0.34))))
     if "표본" in addr:
         cohort = replace(cohort, n=12, small_sample=True, timing=None)
     risk = Risk(
@@ -332,7 +345,7 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
         return replace(result, tier=tier)
     c, r, h = result.cohort, result.risk, result.history
     if c is not None:
-        c = replace(c, survival=None, timing=None, by_area=None)
+        c = replace(c, survival=None, timing=None, by_area=None, by_industry=None)
     if r is not None:
         r = replace(r, factors=None)
     if h is not None:
@@ -358,6 +371,15 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         if r.divergence:
             lines.append(r.divergence.sentence)
         secs.append(Section("risk", "보조 위험 등급", tuple(lines)))
+    if c is not None and c.by_industry and result.tier != "guest":
+        from core.pipeline import BY_INDUSTRY_NOTE  # same last line as the real report
+        bl = []
+        for x in c.by_industry:
+            s = (f"{x.industry} {x.rate_2y * 100:.1f}% ({x.n:,}곳)" if x.rate_2y is not None
+                 else f"{x.industry} 표본 부족 ({x.n}곳)")
+            bl.append(s + (" ← 선택한 업종" if x.is_mine else ""))
+        bl.append(BY_INDUSTRY_NOTE)
+        secs.append(Section("by_industry", "같은 면적·지상/지하의 업종별 실측", tuple(bl)))
     h = result.history
     if h is not None:
         if h.level == "none":
