@@ -38,6 +38,11 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
                     art.cohort_table, query.industry, query.area, query.floor))
             except Exception as exc:
                 log.warning("by_area failed: %s", type(exc).__name__)
+            try:
+                cohort = replace(cohort, by_industry=cohort_mod.build_by_industry(
+                    art.cohort_table, query.industry, query.area, query.floor))
+            except Exception as exc:
+                log.warning("by_industry failed: %s", type(exc).__name__)
     except Exception as exc:
         log.warning("cohort failed: %s", type(exc).__name__)
         errors.append("cohort_failed")
@@ -83,7 +88,8 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
         return replace(result, tier="member")
     if tier != "guest":
         raise ValueError("bad_tier")
-    cohort = replace(result.cohort, survival=None, timing=None, by_area=None) if result.cohort else None
+    cohort = replace(result.cohort, survival=None, timing=None, by_area=None,
+                     by_industry=None) if result.cohort else None
     risk = replace(result.risk, factors=None) if result.risk else None
     hist = replace(result.history, entries=None, operator_sure=None, n_operator_changes_sure=None,
                    open_businesses=None) if result.history else None
@@ -140,7 +146,9 @@ OPERATOR_NONE = "운영자 교체 정보 없음(영업 중인 신고만 반영)"
 # 12/24 보안 검토 M2·H2: 고정 안내 문장(리포트·CLI 공통)
 HISTORY_CAVEAT = "지금 운영자를 평가하는 정보가 아닙니다. 공공데이터를 연결한 결과라 실제와 다를 수 있습니다."
 QUESTIONS_CAVEAT = "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않습니다. 상대가 답하지 않을 수 있습니다."
-OPEN_COUNT_DEMO = "같은 층에 영업 중인 업소가 {n}곳 있습니다."
+BY_INDUSTRY_NOTE = ("업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. "
+                    "업종 선택은 경험·자금·상권 수요가 더 크게 좌우합니다.")
+OPEN_COUNT_DEMO ="같은 층에 영업 중인 업소가 {n}곳 있습니다."
 _TENURE_KO = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 
 
@@ -325,6 +333,15 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     else:
         rl = ["위험 등급을 불러오지 못했습니다."]
     secs.append(Section("risk", "위험 등급(보조)", tuple(rl)))
+
+    if c is not None and c.by_industry and result.tier != "guest":
+        bl = []
+        for x in c.by_industry:
+            s = (f"{x.industry} {x.rate_2y * 100:.1f}% ({x.n:,}곳)" if x.rate_2y is not None
+                 else f"{x.industry} 표본 부족 ({x.n}곳)")
+            bl.append(s + (" ← 선택한 업종" if x.is_mine else ""))
+        bl.append(BY_INDUSTRY_NOTE)
+        secs.append(Section("by_industry", "같은 면적·지상/지하의 업종별 실측", tuple(bl)))
 
     if result.history is not None:
         h = result.history

@@ -76,7 +76,9 @@ def test_report_member_vs_guest_and_demo(art_env):
     m = render_report(apply_tier(full, "member"))
     g = render_report(apply_tier(full, "guest"))
     assert m.downloadable and not g.downloadable
-    assert [s.key for s in m.sections] == ["cohort", "risk", "history", "questions", "sales", "links", "notice"]
+    assert [s.key for s in m.sections] == ["cohort", "risk", "by_industry", "history", "questions", "sales",
+                                           "links", "notice"]
+    assert "by_industry" not in [s.key for s in g.sections]
     assert "sales" not in [s.key for s in g.sections]
     hist = next(s for s in m.sections if s.key == "history")
     assert "폐업 3곳" in hist.lines[0]
@@ -100,7 +102,7 @@ def test_guest_hidden_fields_exact(art_env):
 
     for name in ("cohort", "risk", "history"):
         newly = none_fields(getattr(g, name)) - none_fields(getattr(full, name))
-        expect = {"cohort": {"survival", "timing", "by_area"}, "risk": {"factors"},
+        expect = {"cohort": {"survival", "timing", "by_area", "by_industry"}, "risk": {"factors"},
                   "history": {"entries", "operator_sure", "n_operator_changes_sure"}}[name]
         # only fields that were populated in full can become newly hidden
         assert newly <= expect
@@ -222,6 +224,52 @@ def test_by_area_small_empty_underground():
     assert a[1].is_mine
     u = build_by_area(t, "한식", 25.0, -1)
     assert u[1].rate_2y == 0.9 and u[0].n == 0
+
+
+def test_by_industry_run_guest_report(art_env):
+    r = run(Q, LOC)
+    bi = r.cohort.by_industry
+    from core.types import INDUSTRIES
+    assert [x.industry for x in bi] == list(INDUSTRIES)
+    assert [x.industry for x in bi if x.is_mine] == ["호프·치킨"]
+    assert all((x.rate_2y is None) == (x.n < 30) for x in bi)
+    assert apply_tier(r, "guest").cohort.by_industry is None
+    assert apply_tier(r, "member").cohort.by_industry == bi
+    sec = next(s for s in render_report(apply_tier(r, "member")).sections if s.key == "by_industry")
+    assert sec.title == "같은 면적·지상/지하의 업종별 실측" and len(sec.lines) == 8
+    assert sum("← 선택한 업종" in l for l in sec.lines) == 1
+    assert sec.lines[-1].startswith("업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다.")
+    assert all(x.industry in l for x, l in zip(bi, sec.lines))
+    assert "by_industry" not in [s.key for s in render_report(apply_tier(r, "guest")).sections]
+
+
+def test_by_industry_small_and_sentences():
+    import pandas as pd
+    from core.cohort import build_by_industry
+    from core.types import Cohort, IndustryRate
+    from dataclasses import replace
+    t = pd.DataFrame([
+        {"industry": "한식", "area_bin": "20~33", "underground": False, "n": 1200, "rate_2y": 0.3},
+        {"industry": "카페", "area_bin": "20~33", "underground": False, "n": 12, "rate_2y": 0.9},
+        {"industry": "한식", "area_bin": "20~33", "underground": True, "n": 50, "rate_2y": 0.5}])
+    a = build_by_industry(t, "한식", 25.0, 1)
+    assert len(a) == 7 and a[0] == IndustryRate("한식", 1200, 0.3, True)
+    assert [(x.n, x.rate_2y) for x in a if x.industry == "카페"] == [(12, None)]
+    assert [x.n for x in a if x.industry == "분식"] == [0]
+    assert build_by_industry(t, "한식", 25.0, -1)[0].rate_2y == 0.5
+
+
+def test_by_industry_report_sentences(art_env):
+    r = run(Q, LOC)
+    from core.types import IndustryRate
+    ind = (IndustryRate("한식", 1234, 0.2351, True), IndustryRate("카페", 7, None, False))
+    from dataclasses import replace
+    r = replace(r, cohort=replace(r.cohort, by_industry=ind))
+    sec = next(s for s in render_report(r).sections if s.key == "by_industry")
+    assert sec.lines[0] == "한식 23.5% (1,234곳) ← 선택한 업종"
+    assert sec.lines[1] == "카페 표본 부족 (7곳)"
+    assert sec.lines[2] == ("업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. "
+                            "업종 선택은 경험·자금·상권 수요가 더 크게 좌우합니다.")
 
 
 def test_report_has_no_label(art_env):

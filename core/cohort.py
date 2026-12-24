@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .types import AREA_BINS, AreaRate, Cohort
+from .types import AREA_BINS, INDUSTRIES, AreaRate, Cohort, IndustryRate
 
 SMALL_N = 30
 TIMING_MIN_AT_RISK = 100
@@ -54,4 +54,17 @@ def build_by_area(table: pd.DataFrame, industry: str, area: float, floor: int) -
         n = 0 if r.empty else int(r.iloc[0]["n"])
         rate = float(r.iloc[0]["rate_2y"]) if n >= SMALL_N else None
         out.append(AreaRate(b, n, rate, b == mine))
+    return tuple(out)
+
+
+def build_by_industry(table: pd.DataFrame, industry: str, area: float, floor: int) -> tuple[IndustryRate, ...]:
+    """Past observed 2y closure rate per industry (same area bin, same above/below ground). Always 7 items, INDUSTRIES order."""
+    under = floor < 0
+    sub = table[(table["area_bin"] == area_bin(area)) & (table["underground"] == under)]
+    out = []
+    for ind in INDUSTRIES:
+        r = sub[sub["industry"] == ind]
+        n = 0 if r.empty else int(r.iloc[0]["n"])
+        rate = float(r.iloc[0]["rate_2y"]) if n >= SMALL_N else None
+        out.append(IndustryRate(ind, n, rate, ind == industry))
     return tuple(out)
