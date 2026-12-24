@@ -119,7 +119,7 @@ def test_guest_report_minimal(art_env):
     g = render_report(apply_tier(full, "guest"))
     keys = [s.key for s in g.sections]
     assert "sales" not in keys
-    assert len(next(s for s in g.sections if s.key == "questions").lines) == 1
+    assert len(next(s for s in g.sections if s.key == "questions").lines) == 2  # 질문 1개 + 고정 안내
     assert len(next(s for s in g.sections if s.key == "history").lines) == 1
     assert not g.downloadable
 

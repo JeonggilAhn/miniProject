@@ -11,6 +11,7 @@ import sys
 
 from . import (ArtifactError, GeocodeError, InputError, apply_tier, geocode, load_runtime_keys,
                render_report, run, validate_input)
+from .pipeline import HISTORY_CAVEAT, OPERATOR_NOTE
 from .types import INDUSTRIES, SiteResult, SpotHistory
 
 
@@ -65,8 +66,11 @@ def _history_dict(h: SpotHistory, demo: bool = False) -> dict:
         "n_open": h.n_open,
         "no_floor_closed": h.no_floor_closed,
         "no_floor_closed_before_2010": h.no_floor_closed_before_2010,
-        "open_businesses": ([{"area": b.area, "industry": b.industry, "n_changes": b.n_changes}
-                             for b in h.open_businesses] if h.open_businesses else None),
+        # 12/24 H2: 시연 모드는 가게별 면적·업종·교체 수를 내보내지 않는다(곳 수는 n_open)
+        "open_businesses": (None if demo or not h.open_businesses else
+                            [{"area": b.area, "industry": b.industry, "n_changes": b.n_changes}
+                             for b in h.open_businesses]),
+        "notice": " ".join((HISTORY_CAVEAT,) + ((OPERATOR_NOTE,) if h.n_operator_changes else ())),
     }
 
 
