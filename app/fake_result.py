@@ -369,7 +369,8 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
                 lines += ("현재 영업 중인 업소가 있습니다.",)
         secs.append(Section("history", "이 호실의 이력", lines))
     if result.questions:
-        secs.append(Section("questions", "계약 전 확인 질문", tuple(q.text for q in result.questions)))
+        from core.pipeline import QUESTIONS_CAVEAT  # same last line as the real report
+        secs.append(Section("questions", "계약 전 확인 질문", tuple(q.text for q in result.questions) + (QUESTIONS_CAVEAT,)))
     s = result.sales
     if s is not None:
         if s.status == "ok":

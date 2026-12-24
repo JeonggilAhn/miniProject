@@ -9,7 +9,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from core.pipeline import sure_note  # 화면·리포트 공통 규칙(단일 구현)
+from core.pipeline import HISTORY_CAVEAT, QUESTIONS_CAVEAT, sure_note  # 화면·리포트 공통 규칙(단일 구현)
 
 SEOUL_URL = "https://golmok.seoul.go.kr"
 INDUSTRIES = ("한식", "분식", "경양식", "일식", "중국식", "호프·치킨", "카페")
@@ -884,7 +884,7 @@ def _history_detail(result, secs) -> None:
         return
     st.markdown(f"**이력 상세 · {LEVEL_LABEL.get(h.level, '확인 불가')}**")
     if "history" in secs:
-        _lines(secs["history"], skip=(OPERATOR_NOTE,))
+        _lines(secs["history"], skip=(OPERATOR_NOTE, HISTORY_CAVEAT))
     if getattr(h, "operator_years", None):
         st.caption(OP_INDUSTRY_NOTE)
     if getattr(h, "n_operator_changes", None):
@@ -915,14 +915,16 @@ def render_questions(report, secs, guest: bool = False) -> None:
     sec = secs.get("questions")
     if sec is None:
         return
+    # core appends QUESTIONS_CAVEAT as the last line; the screen shows its own caption instead
+    lines = [x for x in sec.lines if x != QUESTIONS_CAVEAT]
     with st.container(key="check_head"):
         st.markdown("계약 전에 꼭 물어볼 것" if guest
-                    else f"계약 전에 꼭 물어볼 것 **{len(sec.lines)}가지**")
+                    else f"계약 전에 꼭 물어볼 것 **{len(lines)}가지**")
     st.caption("중개사나 임대인에게 그대로 물어보세요."
                + (" 전체 질문은 회원 보기에서 볼 수 있어요." if guest else ""))
     st.caption(QUESTION_CAVEAT)
     shown = False
-    for i, line in enumerate(sec.lines, 1):
+    for i, line in enumerate(lines, 1):
         with st.container(key=f"qcard_{i}"):
             icon, body = st.columns([1, 14], vertical_alignment="top")
             with icon:

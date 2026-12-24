@@ -999,3 +999,11 @@ def test_no_env_var_names_in_user_text():
     assert not any("KAKAO_" in s or "GROQ_" in s or "_KEY" in s for s in texts)
     assert screens.GEO_ERR["no_key"] == "주소 검색 키 설정을 확인해 주세요."
     assert "KAKAO_" not in inspect.getsource(screens) and "GROQ_" not in inspect.getsource(screens)
+
+
+def test_question_caveat_not_rendered_as_card():
+    from core.pipeline import HISTORY_CAVEAT, QUESTIONS_CAVEAT
+    at = _run("노원로 여러가게")
+    t = _clean(at)
+    assert QUESTIONS_CAVEAT not in t and HISTORY_CAVEAT not in t
+    assert screens.QUESTION_CAVEAT in t
