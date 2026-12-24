@@ -4,12 +4,12 @@ from analysis.roundtrip import compare_keys, sample_addresses, summarize
 
 
 def test_compare_keys_types():
-    k = "노원구|상계로|12-0"
+    k = "가상구|예시로|12-0"
     assert compare_keys(k, k) == "match"
-    assert compare_keys(k, "노원구|상계로|12-3") == "sub_no"
-    assert compare_keys(k, "노원구|상계로|13-0") == "main_no"
-    assert compare_keys(k, "노원구|상계로2길|12-0") == "name"
-    assert compare_keys(k, "강북구|상계로|12-0") == "gu"
+    assert compare_keys(k, "가상구|예시로|12-3") == "sub_no"
+    assert compare_keys(k, "가상구|예시로|13-0") == "main_no"
+    assert compare_keys(k, "가상구|예시로2길|12-0") == "name"
+    assert compare_keys(k, "가나구|예시로|12-0") == "gu"
     assert compare_keys(k, "") == "no_theirs"
     assert compare_keys(None, k) == "no_ours"
 

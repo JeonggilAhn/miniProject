@@ -215,3 +215,19 @@ def test_input_file_invalid_tier_exit_2(env, capsys, tmp_path):
     code, out, _ = run_cli(["report", "--input-file", str(f), "--json"], capsys)
     err = json.loads(out)["error"]
     assert code == 2 and err["kind"] == "input" and err["code"] == "bad_tier"
+
+
+def test_demo_cache_key_normalization(monkeypatch, tmp_path):
+    import hashlib
+    from core import demo_cache
+    monkeypatch.setattr(demo_cache, "cache_dir", lambda: tmp_path)
+    demo_cache.save("서울특별시 가상구 가상로 1", LOC)
+    for q in ("가상구 가상로 1", "가상구  가상로 1", "서울시 가상구　가상로 1", " 서울 가상구 가상로 1 "):
+        assert demo_cache.load(q) == LOC
+    assert demo_cache.load("가상구 가상로 2") is None
+    # legacy file named by the old whitespace-only key still hits
+    old = "서울특별시 예시구 예시로 3"
+    (tmp_path / f"{hashlib.sha256(old.encode()).hexdigest()[:16]}.json").write_text(
+        __import__("json").dumps({k: getattr(LOC, k) for k in demo_cache._FIELDS}), encoding="utf-8")
+    assert demo_cache.load(old) == LOC
+    assert demo_cache.load("예시구 예시로 3") == LOC

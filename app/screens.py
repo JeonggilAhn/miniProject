@@ -22,6 +22,7 @@ LEVEL_LABEL = {"spot": "이 호실 기준", "floor": "같은 층 기준 (호실 
 AREA_TOL = 0.15
 AREA_DEFAULT = 30.0
 # 12/23: 층은 버튼으로. 데이터상 1층 69%, 지하 1층 13.5%, 2층 11.3%, 3층 2.0%, 4층 이상 2.6%.
+# '지하 2층 이하'는 -2로 묶고, '4층 이상'은 별도 숫자 칸(4~FLOOR_HIGH_MAX)에서 층을 받는다.
 FLOOR_CHOICES = ("지하 2층 이하", "지하 1층", "1층", "2층", "3층", "4층 이상")
 FLOOR_VALUE = {"지하 2층 이하": -2, "지하 1층": -1, "1층": 1, "2층": 2, "3층": 3}
 FLOOR_HIGH_MAX = 20
@@ -88,9 +89,9 @@ GEO_ERR = {
     "timeout": "주소 검색이 지연되고 있습니다. 잠시 뒤 다시 시도해 주세요.",
     "quota": "주소 검색 이용 한도에 도달했습니다. 잠시 뒤 다시 시도해 주세요.",
     "error": "주소 검색 중 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.",
-    "no_key": "주소 검색 키가 설정되지 않았습니다. 프로젝트 키 파일의 KAKAO_REST_KEY를 확인한 뒤 앱을 다시 시작해 주세요.",
+    "no_key": "주소 검색 키 설정을 확인해 주세요.",
     "invalid_coord": "지도에서 위치를 다시 골라 주세요.",
-    "auth": "주소 검색 키 인증에 실패했습니다. KAKAO_REST_KEY 값을 확인해 주세요.",
+    "auth": "주소 검색 키 설정을 확인해 주세요.",
 }
 PARTIAL_ERR = {
     "model_load_failed": "위험 등급을 불러오지 못했습니다.",
@@ -231,6 +232,11 @@ def render_input_card(collapsed: bool) -> dict | None:
     지도는 주소 칸보다 먼저 그려야 클릭 결과를 칸에 채울 수 있다. 숨긴 동안에는 지도를 부르지 않는다.
     """
     with st.container(key="inputcard_hidden" if collapsed else "inputcard"):
+        if _demo():  # 시연 모드: 지도·문장 입력 숨김, 열려 있던 지도는 닫고 마커도 지움
+            st.session_state["map_on"] = False
+            for k in ("map_center", "map_marker", "map_msg", "map_last"):
+                st.session_state.pop(k, None)
+            return render_form()
         if not collapsed:
             render_freeform()
         if _map_usable():
@@ -241,8 +247,8 @@ def render_input_card(collapsed: bool) -> dict | None:
         return render_form()
 
 
-FF_NOTICE = ("이 앱은 문장을 저장하지 않아요. Groq(미국 회사 서버) 쪽 보관은 Groq 정책을 따라요. "
-             "이름·전화번호는 쓰지 마세요.")
+FF_NOTICE = ("입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. "
+             "이 앱은 저장하지 않고, Groq 쪽 보관은 Groq 정책을 따라요. 이름·전화번호는 쓰지 마세요.")
 FF_FAIL = "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요."
 FF_EMPTY = "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
 FF_CODE_MSG = {"empty": "문장을 입력해 주세요.", "too_long": "문장은 200자 이하로 입력해 주세요."}
@@ -259,7 +265,7 @@ def _floor_widget_values(f: int) -> tuple[str, int | None]:
 
 
 def fill_form_from_text() -> None:
-    """'폼 채우기' 버튼 콜백. 폼 위젯 session_state 만 바꾼다 (위젯이 그려지기 전이라 가능). 문장은 남기지 않는다."""
+    """'폼 채우기' 처리. 폼 위젯 session_state 만 바꾼다 (위젯이 그려지기 전이라 가능). 문장은 남기지 않는다."""
     from app import backend_adapter
     res = backend_adapter.fill_from_text(st.session_state.get("ff_text", ""))
     if res.status != "ok" or res.fill is None:
@@ -298,7 +304,10 @@ def render_freeform() -> None:
             st.text_area("문장", max_chars=200, key="ff_text", label_visibility="collapsed", height=80,
                          placeholder="예: 가상로 12 1층 20평 일식집, 개인 가게")
             st.caption(FF_NOTICE)
-            st.form_submit_button("폼 채우기", key="ff_btn", on_click=fill_form_from_text)
+            filled = st.form_submit_button("폼 채우기", key="ff_btn")
+        if filled:  # 아래 폼 위젯은 아직 안 그려졌으므로 같은 실행에서 값을 넣을 수 있다
+            with st.spinner("문장을 읽는 중이에요…"):
+                fill_form_from_text()
         msg = st.session_state.get("ff_msg")
         if msg:
             kind, lines = msg
@@ -376,6 +385,7 @@ def render_form() -> dict | None:
         c_area, c_fr = st.columns([1, 1.4])
         if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
             st.session_state["area_input"] = st.session_state.pop("area_pending")
+        # 면적 기본값도 session_state로만 둔다 (value=None 은 위젯 기본값을 두지 않는다는 뜻이라 경고가 안 난다).
         st.session_state.setdefault("area_input", AREA_DEFAULT)
         with c_area:
             area = st.number_input("면적(㎡)", min_value=5.0, max_value=1000.0, step=1.0, key="area_input", value=None,
@@ -426,7 +436,9 @@ def stale_auto_area(address: str, area: float) -> bool:
 
 
 def floor_from_choice(pick: str | None, high: int | float | None) -> int:
-    """버튼 선택 -> 층 정수. 선택 해제(None)는 호출 전에 빈 칸 경고로 걸러져 1층 대체값은 안전망일 뿐, '4층 이상'은 숫자 칸(4~20)."""
+    """버튼 선택 -> 층 정수. '4층 이상'은 숫자 칸 값(4~20), 지하 2층 이하는 -2.
+
+    선택 해제(None)는 호출 전에 빈 칸 경고로 걸러지므로, 여기서 1층으로 돌려주는 것은 안전망일 뿐이다."""
     if pick == "4층 이상":
         return int(min(max(int(high or 4), 4), FLOOR_HIGH_MAX))
     return FLOOR_VALUE.get(pick, 1)
@@ -719,6 +731,13 @@ def story_title(h, demo: bool = False) -> str:
     return f"{topic} 뚜렷한 기록이 아직 없어요"
 
 
+def sure_note(n, sure) -> str:
+    """교체 수 옆 괄호. core.pipeline.sure_note와 같은 규칙(테스트로 묶음)."""
+    if not n or sure is None:
+        return ""
+    return f"(확실 {int(sure)}번)" if sure else "(모두 추정)"
+
+
 def story_body(h) -> list[str]:
     """이야기 카드 본문 줄 (이미 사용자에게 보일 문장, 표시할 때 escape)."""
     if h is None or h.level == "none":
@@ -727,7 +746,7 @@ def story_body(h) -> list[str]:
     n_op = getattr(h, "n_operator_changes", None)
     if n_op is not None:
         sure = getattr(h, "n_operator_changes_sure", None)
-        lines.append(f"대표자가 바뀐 기록이 {int(n_op)}번" + (f"(확실 {int(sure)}번)" if sure is not None else "") + " 있어요.")
+        lines.append(f"대표자가 바뀐 기록이 {int(n_op)}번" + sure_note(int(n_op), sure) + " 있어요.")
     elif getattr(h, "operator_info", None) == "unlinked":
         lines.append(UNLINKED_NOTE + ".")
     if h.n_closed:
@@ -788,6 +807,17 @@ def _shows_operator_count(h) -> bool:
                 or getattr(h, "n_operator_changes", None) is not None)
 
 
+def no_floor_note(h) -> str:
+    """12/24: 층 정보 없는 폐업 기록은 호실·층 수에서 뺐다는 안내. 없으면 빈 문자열."""
+    n = getattr(h, "no_floor_closed", None)
+    if not n:
+        return ""
+    m = getattr(h, "no_floor_closed_before_2010", None)
+    paren = f"(그중 2010년 이전 개업 {m}곳)" if m else ""
+    return (f"이 건물에 층 정보가 없는 폐업 기록 {n}곳{paren}은 호실·층 수에 넣지 않았어요. "
+            "오래된 인허가는 주소에 층이 없는 경우가 많아요.")
+
+
 def render_facts(result) -> None:
     """이 자리 이야기: 제목 한 줄 + 숫자 타일 3칸 + 판정 단위·영업 중 한 줄."""
     h = result.history
@@ -814,7 +844,10 @@ def render_facts(result) -> None:
                             st.markdown(esc(sub))
         if not open_list_rows(h) and _shows_operator_count(h):
             st.caption(OPERATOR_COUNT_NOTE)
-        body = [line.rstrip(".") for line in story_body(h)
+        note = no_floor_note(h)
+        if note:
+            st.caption(note)
+        body =[line.rstrip(".") for line in story_body(h)
                 if not line.startswith(("문을 닫은", "폐업 기록"))]
         st.caption(" · ".join([LEVEL_LABEL.get(h.level, "확인 불가")] + [esc(x) for x in body]))
         render_open_list(h)
@@ -834,6 +867,10 @@ def open_list_rows(h) -> list[str]:
 def render_open_list(h) -> None:
     rows = open_list_rows(h)
     if not rows:
+        return
+    if _demo():  # 시연 모드: 가게별 면적·업종·교체 수를 숨기고 개수만
+        with st.container(key="openlist"):
+            st.markdown(f"같은 층에 영업 중인 가게가 {h.n_open or len(rows)}곳 있어요.")
         return
     where = "같은 층" if h.level == "floor" else "이 호실 기록"
     more = (h.n_open or 0) - len(rows)

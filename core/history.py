@@ -1,6 +1,7 @@
 """Online unit (호실) judgement, docs/기획서 3.2 four-step rule."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pandas as pd
@@ -165,8 +166,40 @@ def _summarize(level: str, group: list[dict], baseline: float) -> SpotHistory:
         n_open=n_open, **_operator_fields(level, group))
 
 
+NO_FLOOR_YEAR = 2010
+
+
+def _no_floor_counts(spots: pd.DataFrame, road_key: str, jibun_key: str) -> dict:
+    """3.10: 같은 건물(road_key, road_key 없는 기록은 jibun_key)의 층 정보 없는 폐업 기록 수. 0이면 None."""
+    mask = pd.Series(False, index=spots.index)
+    if road_key:
+        mask |= spots["road_key"] == road_key
+    if jibun_key:
+        rk = spots["road_key"]
+        mask |= (rk.isna() | (rk == "")) & (spots["jibun_key"] == jibun_key)
+    n = m = 0
+    for _, row in spots[mask].iterrows():
+        floors = row["floors"]
+        if bool(row["is_open"]) or (floors is not None and len(floors) > 0):
+            continue
+        n += 1
+        od = _to_date(row["open_date"])
+        if od is not None and od.year < NO_FLOOR_YEAR:
+            m += 1
+    return {"no_floor_closed": n or None, "no_floor_closed_before_2010": m or None}
+
+
 def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: float,
           baseline_months: float) -> SpotHistory:
+    """Rules 1-4 of 기획서 3.2 plus 3.10 no-floor counts."""
+    h = _judge(spots, road_key, jibun_key, floor, area, baseline_months)
+    if h.level in ("spot", "floor", "building"):
+        h = replace(h, **_no_floor_counts(spots, road_key, jibun_key))
+    return h
+
+
+def _judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: float,
+           baseline_months: float) -> SpotHistory:
     """Rules 1-4 of 기획서 3.2. Area basis is the user input area."""
     # rule 1: same (road key, floor); fallback to jibun key
     cands: list[dict] = []
@@ -179,7 +212,6 @@ def judge(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: 
             break
     if cands:
         matched = [r for r in cands if r["area"] is not None and abs(r["area"] - area) <= area * AREA_TOL + 1e-9]
-        unknown = [r for r in cands if r["area"] is None]
         # rule 2: only area-matched go to the unit; rule 3: overlap lowers to floor level.
         # 12/22: same-floor candidates never fall to building, even if no area matches.
         if matched and not _overlap(matched):

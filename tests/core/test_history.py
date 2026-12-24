@@ -166,3 +166,33 @@ def test_question7_scope_words():
     h = SpotHistory("floor", 2, 5.0, 40.0, 2016, False, ())
     q7 = [q for q in build_questions(h, "카페") if q.rule == 7]
     assert q7 and "임대 조건, 건물 문제 등" in q7[0].text
+
+
+# ---- 3.10 no-floor closed records ----
+
+def _nf_df():
+    from .conftest import spots_df
+    df = spots_df([([1], 30.0, "한식", D(2016, 1, 1), D(2017, 1, 1)),   # floor 1 closed (has floor)
+                   ([], 20.0, "한식", D(1995, 1, 1), D(1998, 1, 1)),    # no floor, <2010
+                   ([], 20.0, "분식", D(2012, 1, 1), D(2014, 1, 1)),    # no floor, >=2010
+                   ([], 20.0, "카페", D(2020, 1, 1), None),             # open, no floor: not counted
+                   ([], 20.0, "카페", D(2001, 1, 1), D(2003, 1, 1))])   # no road_key, jibun match
+    df.loc[4, "road_key"] = ""
+    df.loc[0:3, "jibun_key"] = "다른|동|1-0"
+    df.loc[4, "jibun_key"] = JK
+    return df
+
+
+def test_no_floor_counts_building_and_jibun_fallback():
+    h = judge(_nf_df(), RK, JK, 1, 30.0, BASE)
+    assert h.level == "spot"
+    assert h.no_floor_closed == 3 and h.no_floor_closed_before_2010 == 2
+
+
+def test_no_floor_none_when_zero_and_when_level_none():
+    h = j([([1], 30.0, "한식", D(2016, 1, 1), D(2017, 1, 1))])
+    assert h.no_floor_closed is None and h.no_floor_closed_before_2010 is None
+    h = j([([], 20.0, "한식", D(2012, 1, 1), D(2014, 1, 1))])
+    assert h.no_floor_closed == 1 and h.no_floor_closed_before_2010 is None  # before_2010 0 -> None
+    h = j([([], 20.0, "한식", D(1990, 1, 1), D(2014, 1, 1))], rk="x|y|1-0", jk="z|1-0")
+    assert h.level == "none" and h.no_floor_closed is None

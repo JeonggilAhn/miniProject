@@ -11,18 +11,22 @@ permissions:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]  # README 최소 버전과 기본 환경
     steps:
       - uses: actions/checkout@v4
 
       - name: No data or key files tracked
         run: |
-          if git ls-files | grep -E '^data/|(^|/)\.en[v]$'; then
+          if git ls-files | grep -E '^data/|(^|/)\.en[v](\.[^/]+)?$' | grep -v '\.example$'; then
             echo "data/ or key file is tracked"; exit 1
           fi
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install

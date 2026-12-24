@@ -127,6 +127,8 @@ class SpotHistory:
     open_businesses: tuple["OpenBusiness", ...] | None = None  # 12/23: spot/floor에 영업 중 2곳 이상일 때 가게별(면적 순, 최대 5)
     n_open: int | None = None                # 12/23: 그때 영업 중 가게 수(5곳 넘으면 목록보다 큼)
     building_floors: tuple[int, ...] | None = None  # 12/23: building 판정일 때 이 건물에 기록된 층(작은 순, 최대 8개). 층 다시 고르기 안내용
+    no_floor_closed: int | None = None       # 12/24(3.10): 같은 건물 폐업 기록 중 층 정보 없는 수. spot·floor·building에서만, 0이면 None
+    no_floor_closed_before_2010: int | None = None  # 12/24(3.10): 그중 2010년 이전 개업 수, 0이면 None
     floor_areas: tuple[float, ...] | None = None  # 12/22: floor 판정일 때 같은 층 기록 면적(소수 1자리, 작은 순, 최대 5개)
 
 

@@ -950,3 +950,52 @@ def test_map_msg_hides_address_when_demo_toggled_later(fake_map):
 def test_narrow_width_css_rule():
     from app import style
     assert "@media (max-width: 640px)" in style.CSS and "flex-wrap: wrap !important" in style.CSS
+
+
+def test_no_floor_note_unit():
+    h = N(no_floor_closed=9, no_floor_closed_before_2010=7)
+    t = screens.no_floor_note(h)
+    assert "층 정보가 없는 폐업 기록 9곳(그중 2010년 이전 개업 7곳)은" in t
+    assert "<" not in t
+    assert "(그중" not in screens.no_floor_note(N(no_floor_closed=9, no_floor_closed_before_2010=None))
+    assert "(그중" not in screens.no_floor_note(N(no_floor_closed=9, no_floor_closed_before_2010=0))
+    assert screens.no_floor_note(N(no_floor_closed=None)) == ""
+    assert screens.no_floor_note(N(no_floor_closed=0)) == ""
+    assert screens.no_floor_note(N()) == ""
+
+
+def test_no_floor_note_screen():
+    t = _clean(_run("노원로 건물"))
+    assert "층 정보가 없는 폐업 기록 9곳(그중 2010년 이전 개업 7곳)은 호실·층 수에 넣지 않았어요" in t
+    assert "층 정보가 없는 폐업 기록" not in _clean(_run("노원로 1"))
+
+
+def test_demo_mode_hides_map_and_freeform(fake_map):
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    at.toggle(key="map_on").set_value(True).run()
+    assert len(fake_map["calls"]) == 1
+    assert any(e.label == "문장으로 입력하기 (선택)" for e in at.expander)
+    n = len(fake_map["calls"])
+    _set_view(at, demo=True)
+    assert len(fake_map["calls"]) == n  # 지도 다시 그리지 않음
+    assert not any(t.key == "map_on" for t in at.toggle)
+    assert at.session_state["map_on"] is False and "map_marker" not in at.session_state
+    assert not any(e.label == "문장으로 입력하기 (선택)" for e in at.expander)
+    assert any(t.key == "addr_input" for t in at.text_input)  # 주소 입력은 유지
+    _set_view(at, demo=False)  # 끄면 지도는 닫힌 채 토글이 돌아온다
+    assert at.toggle(key="map_on").value is False
+
+
+def test_demo_mode_open_list_count_only():
+    at = _run("노원로 여러가게")
+    d = _clean(_set_view(at, demo=True))
+    assert "같은 층에 영업 중인 가게가 3곳 있어요." in d
+    assert "33㎡ 한식" not in d and "운영자 교체 2번" not in d and "58.5㎡" not in d
+
+
+def test_no_env_var_names_in_user_text():
+    import inspect
+    texts = list(screens.GEO_ERR.values()) + [screens.NO_JS_KEY_MSG, screens.FF_NOTICE]
+    assert not any("KAKAO_" in s or "GROQ_" in s or "_KEY" in s for s in texts)
+    assert screens.GEO_ERR["no_key"] == "주소 검색 키 설정을 확인해 주세요."
+    assert "KAKAO_" not in inspect.getsource(screens) and "GROQ_" not in inspect.getsource(screens)

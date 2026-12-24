@@ -121,7 +121,7 @@ def test_floor_widget_values():
 
 
 def test_groq_notice_and_placeholder_fictional():
-    assert "Groq 정책을 따라요" in screens.FF_NOTICE and "저장하지 않아요" in screens.FF_NOTICE
+    assert "Groq 정책을 따라요" in screens.FF_NOTICE and "저장하지 않고" in screens.FF_NOTICE and "주소 포함" in screens.FF_NOTICE
     at = AppTest.from_file("app/main.py", default_timeout=30).run()
     assert "Groq 정책을 따라요" in _ff_text(at) or "Groq 정책을 따라요" in _text(at)
     assert [t.placeholder for t in at.text_area if t.key == "ff_text"] == ["예: 가상로 12 1층 20평 일식집, 개인 가게"]

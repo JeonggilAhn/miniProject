@@ -128,7 +128,7 @@ def test_report_sentence_and_note():
 
 def test_report_zero_parts_omitted():
     t = _text(H(n_closed=0, n_operator_changes=2, n_operator_changes_sure=0, operator_tenure_bin=None))
-    assert "지금 영업 신고로 운영자가 2번 바뀌었습니다." in t and "(확실" not in t and "업소 0곳" not in t
+    assert "지금 영업 신고로 운영자가 2번(모두 추정) 바뀌었습니다." in t and "(확실" not in t and "업소 0곳" not in t
     assert OPERATOR_NOTE in t
     t = _text(H(n_operator_changes=0, n_operator_changes_sure=0, operator_tenure_bin=None))
     assert "바뀐 기록은 없습니다" in t and OPERATOR_NOTE not in t

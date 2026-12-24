@@ -124,10 +124,23 @@ def _history_line(h: SpotHistory, industry: str, demo: bool = False) -> str:
     return "기록된 음식점·카페 이력이 없습니다."
 
 
+def no_floor_sentence(h: SpotHistory) -> str | None:
+    """3.10 고정 문구. 건수만, 연도·상호 없음."""
+    if not h.no_floor_closed:
+        return None
+    m = h.no_floor_closed_before_2010 or 0
+    return (f"이 건물에 층 정보가 없는 폐업 기록 {h.no_floor_closed}곳(그중 2010년 이전 개업 {m}곳)은 "
+            "호실·층 수에 넣지 않았습니다.")
+
+
 OPERATOR_NOTE = ("운영자 교체는 영업 신고의 대표자 변경(양도·상속·법인 대표 변경 포함)이며, "
                  "장사가 잘돼서 넘긴 경우와 어려워서 넘긴 경우를 구분하지 못합니다. "
                  "법인 대표 변경까지 세어 실제보다 많게 나올 수 있습니다.")
 OPERATOR_NONE = "운영자 교체 정보 없음(영업 중인 신고만 반영)"
+# 12/24 보안 검토 M2·H2: 고정 안내 문장(리포트·CLI 공통)
+HISTORY_CAVEAT = "지금 운영자를 평가하는 정보가 아닙니다. 공공데이터를 연결한 결과라 실제와 다를 수 있습니다."
+QUESTIONS_CAVEAT = "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않습니다. 상대가 답하지 않을 수 있습니다."
+OPEN_COUNT_DEMO = "같은 층에 영업 중인 업소가 {n}곳 있습니다."
 _TENURE_KO = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 
 
@@ -144,10 +157,14 @@ def _floor_area_lines(h: SpotHistory, area: float) -> tuple[str, ...]:
     return (f"같은 층 기록 면적: {areas}. 면적이 다르면 같은 호실로 보지 않습니다. 계약서 면적을 확인하세요.",)
 
 
-def _open_list_lines(h: SpotHistory) -> tuple[str, ...]:
-    """12/23: 영업 중 2곳 이상이면 가게별 '면적 업종: 교체 n번'. 상호·연도 없음."""
+def _open_list_lines(h: SpotHistory, demo: bool = False) -> tuple[str, ...]:
+    """12/23: 영업 중 2곳 이상이면 가게별 '면적 업종: 교체 n번'. 상호·연도 없음.
+    demo=True(12/24 보안 H2): 가게별 면적·업종·교체 수를 빼고 곳 수만."""
     if not h.open_businesses:
         return ()
+    if demo:
+        n = h.n_open if h.n_open else len(h.open_businesses)
+        return (OPEN_COUNT_DEMO.format(n=n),)
     where = "같은 층" if h.level == "floor" else "이 호실 기록"
     items = []
     for b in h.open_businesses:
@@ -174,7 +191,7 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
     if h.operator_info != "matched" or n is None:
         return (OPERATOR_NONE,)
     sure = h.n_operator_changes_sure
-    sure_txt = f"(확실 {sure}번)" if sure else ""
+    sure_txt = sure_note(n, sure)
     if building:
         if n == 0:
             line = "이 건물의 유일한 음식점 영업 신고는 지금 신고로 운영자가 바뀐 기록은 없습니다."
@@ -197,6 +214,13 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
     elif n >= 3 and h.operator_tenure_bin in _TENURE_KO:
         line += f" 지난 운영자의 운영 기간은 대체로 {_TENURE_KO[h.operator_tenure_bin]}입니다."
     return (line, OPERATOR_NOTE) if n else (line,)
+
+
+def sure_note(n: int | None, sure: int | None) -> str:
+    """교체 수 옆 괄호. 화면과 리포트가 같이 쓴다(12/24 표기 통일)."""
+    if not n or sure is None:
+        return ""
+    return f"(확실 {sure}번)" if sure else "(모두 추정)"
 
 
 def short_tenure_sentence(h: SpotHistory) -> str:
@@ -310,14 +334,21 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
                       "building": " 같은 건물에 영업 중인 업소가 있습니다."}.get(
                 h.level, " 현재 영업 중인 업소가 있습니다.")
         if result.tier != "guest":
-            hl.extend(_open_list_lines(h) or _operator_lines(h))
+            open_lines = _open_list_lines(h, demo_mode)
+            op_lines = () if open_lines and demo_mode else (open_lines or _operator_lines(h))
+            hl.extend(open_lines or op_lines)
+            if op_lines:
+                hl.append(HISTORY_CAVEAT)
             hl.extend(_floor_area_lines(h, q.area))
+        nf = no_floor_sentence(h)
+        if nf:
+            hl.append(nf)
     else:
         hl = ["호실 이력을 불러오지 못했습니다."]
     secs.append(Section("history", "호실 이력 요약", tuple(hl)))
 
     if result.questions:
-        secs.append(Section("questions", "계약 전 확인 질문", tuple(x.text for x in result.questions)))
+        secs.append(Section("questions", "계약 전 확인 질문", tuple(x.text for x in result.questions) + (QUESTIONS_CAVEAT,)))
     if result.sales is not None:
         secs.append(Section("sales", "매출 참고(보조)", _sales_lines(result.sales, q, loc, demo_mode)))
     secs.append(Section("links", "동네 정보", (
