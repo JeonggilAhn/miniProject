@@ -183,7 +183,7 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
     if h.operator_info != "matched" or n is None:
         return (OPERATOR_NONE,)
     sure = h.n_operator_changes_sure
-    sure_txt = f"(확실 {sure}번)" if sure else ""
+    sure_txt = sure_note(n, sure)
     if building:
         if n == 0:
             line = "이 건물의 유일한 음식점 영업 신고는 지금 신고로 운영자가 바뀐 기록은 없습니다."
@@ -206,6 +206,13 @@ def _operator_lines(h: SpotHistory) -> tuple[str, ...]:
     elif n >= 3 and h.operator_tenure_bin in _TENURE_KO:
         line += f" 지난 운영자의 운영 기간은 대체로 {_TENURE_KO[h.operator_tenure_bin]}입니다."
     return (line, OPERATOR_NOTE) if n else (line,)
+
+
+def sure_note(n: int | None, sure: int | None) -> str:
+    """교체 수 옆 괄호. 화면과 리포트가 같이 쓴다(12/24 표기 통일)."""
+    if not n or sure is None:
+        return ""
+    return f"(확실 {sure}번)" if sure else "(모두 추정)"
 
 
 def short_tenure_sentence(h: SpotHistory) -> str:

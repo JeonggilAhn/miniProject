@@ -719,6 +719,13 @@ def story_title(h, demo: bool = False) -> str:
     return f"{topic} 뚜렷한 기록이 아직 없어요"
 
 
+def sure_note(n, sure) -> str:
+    """교체 수 옆 괄호. core.pipeline.sure_note와 같은 규칙(테스트로 묶음)."""
+    if not n or sure is None:
+        return ""
+    return f"(확실 {int(sure)}번)" if sure else "(모두 추정)"
+
+
 def story_body(h) -> list[str]:
     """이야기 카드 본문 줄 (이미 사용자에게 보일 문장, 표시할 때 escape)."""
     if h is None or h.level == "none":
@@ -727,7 +734,7 @@ def story_body(h) -> list[str]:
     n_op = getattr(h, "n_operator_changes", None)
     if n_op is not None:
         sure = getattr(h, "n_operator_changes_sure", None)
-        lines.append(f"대표자가 바뀐 기록이 {int(n_op)}번" + (f"(확실 {int(sure)}번)" if sure is not None else "") + " 있어요.")
+        lines.append(f"대표자가 바뀐 기록이 {int(n_op)}번" + sure_note(int(n_op), sure) + " 있어요.")
     elif getattr(h, "operator_info", None) == "unlinked":
         lines.append(UNLINKED_NOTE + ".")
     if h.n_closed:
