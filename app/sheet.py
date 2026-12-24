@@ -1,0 +1,140 @@
+"""중개사 상담용 한 장 (interfaces 3.13). 리포트 문장과 result 숫자만 쓰는 A4 인쇄용 HTML.
+
+외부 폰트·스크립트·이미지 없음. 상호·월일·대표자명·입력 원문 없음.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import html
+import re
+from pathlib import Path
+
+from core.pipeline import QUESTIONS_CAVEAT
+
+TITLE = "이 가게 자리, 괜찮을까?"
+DISCLAIMER = "공공데이터 기반 참고 자료이며 계약 판단을 대신하지 않습니다."
+GUEST_LINE = "회원 보기에서 전체 질문을 볼 수 있습니다"
+SOURCE = ("출처: 식품 인허가 공공데이터(일반·휴게음식점), 서울시 상권분석서비스. "
+          "같은 조건 업소의 과거 기록이며 이 자리의 예측이 아닙니다.")
+GRADE_LABEL = {"low": "낮음", "mid": "보통", "high": "높음"}
+
+SHEET_CSS = """
+@page { size: A4; margin: 14mm }
+* { box-sizing: border-box }
+body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  color: #000; background: #fff; font-size: 10.5pt; line-height: 1.45; margin: 0 auto; max-width: 182mm }
+html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact }
+.head { display: flex; align-items: center; gap: 3mm; border-bottom: 0.8mm solid #1E5F8A; padding-bottom: 2mm }
+.head svg { width: 11mm; height: 11mm; flex: none }
+.head .date { margin-left: auto; font-size: 9pt; color: #333 }
+h1 { font-size: 16pt; margin: 0; color: #1E5F8A }
+h2 { font-size: 11.5pt; margin: 4mm 0 1.5mm; border-bottom: 1px solid #bbb; padding-bottom: 0.8mm; color: #1E5F8A }
+.meta { font-size: 9pt; color: #333; margin-top: 1.5mm }
+.cond { border: 1px solid #bbb; padding: 2mm 3mm; margin-top: 3mm; font-weight: 600 }
+.tiles { display: flex; gap: 3mm; margin-top: 3mm }
+.tile { flex: 1; border: 1px solid #bbb; padding: 2mm 3mm; break-inside: avoid }
+.tile b { display: block; font-size: 14pt; color: #1E5F8A }
+.tile.warn b { color: #6D4AC9 }
+.tile span { font-size: 9pt; color: #333 }
+ol.q { list-style: none; margin: 0; padding: 0 }
+ol.q li { margin: 0 0 2.5mm; break-inside: avoid }
+.num { display: inline-block; min-width: 5mm; height: 5mm; line-height: 5mm; border-radius: 50%; background: #C0365F; color: #fff; text-align: center; font-size: 8.5pt; font-weight: 700; margin-right: 1.5mm }
+.box { display: inline-block; width: 4mm; height: 4mm; border: 1px solid #000; margin-right: 2mm; vertical-align: -0.5mm }
+.line { border-bottom: 1px solid #bbb; height: 6mm }
+.memo { border-bottom: 1px solid #ccc; height: 7mm }
+.cav { font-size: 9pt; color: #333; margin: 1mm 0 0 }
+p { margin: 0 0 1mm }
+.guest { margin-top: 2mm; font-size: 9.5pt }
+.src { margin-top: 4mm; font-size: 8.5pt; color: #333; border-top: 1px solid #bbb; padding-top: 1.5mm }
+@media print { body { max-width: none } .line { height: 5.5mm } }
+"""
+
+
+MEMO_LINES = 6
+_LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo_icon.svg"
+
+
+def _logo_svg() -> str:
+    """Local logo inlined (no external request); xmlns dropped since HTML parses inline svg."""
+    try:
+        svg = _LOGO_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    return re.sub(r'\s+xmlns="[^"]*"', "", svg)
+
+def _e(x) -> str:
+    return html.escape(str(x), quote=True)
+
+
+def _sec_lines(report, key: str) -> tuple:
+    for s in getattr(report, "sections", ()):
+        if s.key == key:
+            return tuple(s.lines)
+    return ()
+
+
+def _summary(result, demo: bool) -> str:
+    from app.screens import _input_summary  # 같은 요약(번지·행정동 없음), 순환 import 피하려고 지연
+    return _input_summary(result, demo)
+
+
+def _tile(value: str, label: str, warn: bool = False) -> str:
+    cls = "tile warn" if warn else "tile"
+    return f'<div class="{cls}"><b>{_e(value)}</b><span>{_e(label)}</span></div>'
+
+
+def _tiles(result) -> str:
+    c, r, h = result.cohort, result.risk, result.history
+    if c is not None and getattr(c, "rate_2y", None) is not None:
+        t1 = _tile(f"{c.rate_2y * 100:.1f}%", f"같은 조건 2년 내 폐업률 ({c.n:,}곳)")
+    else:
+        t1 = _tile("-", "같은 조건 폐업률 (자료 없음)")
+    if r is not None:
+        t2 = _tile(GRADE_LABEL.get(r.grade, "-"), "참고 등급 (보조)", warn=r.grade == "high")
+    else:
+        t2 = _tile("-", "참고 등급 (자료 없음)")
+    if h is not None and getattr(h, "level", "none") != "none":
+        sub = f"폐업 {h.n_closed}곳"
+        n_op = getattr(h, "n_operator_changes", None)
+        if n_op is not None:
+            sub += f" · 교체 {n_op}번"
+        t3 = _tile(sub, "이 자리 기록")
+    else:
+        t3 = _tile("기록 없음", "이 자리 기록")
+    return f'<div class="tiles">{t1}{t2}{t3}</div>'
+
+
+def _questions(report) -> str:
+    lines = [x for x in _sec_lines(report, "questions") if x != QUESTIONS_CAVEAT]
+    if not lines:
+        return ""
+    items = "".join(
+        f'<li><span class="box"></span><span class="num">{i}</span>{_e(x)}'
+        f'<div class="line"></div><div class="line"></div></li>'
+        for i, x in enumerate(lines, 1))
+    return f'<h2>계약 전 확인 질문</h2><ol class="q">{items}</ol><p class="cav">{_e(QUESTIONS_CAVEAT)}</p>'
+
+
+def consult_sheet_html(result, report, demo: bool) -> str:
+    today = _dt.date.today().isoformat()
+    guest = getattr(result, "tier", "member") == "guest"
+    hist = _sec_lines(report, "history")
+    hist_html = "".join(f"<p>{_e(x)}</p>" for x in hist)
+    body = [
+        f'<div class="head">{_logo_svg()}<h1>{_e(TITLE)}</h1><span class="date">만든 날짜 {_e(today)}</span></div>',
+        f'<div class="meta">{_e(DISCLAIMER)}</div>',
+        f'<div class="cond">{_e(_summary(result, demo))}</div>',
+        _tiles(result),
+        _questions(report),
+    ]
+    if guest:
+        body.append(f'<p class="guest">{_e(GUEST_LINE)}</p>')
+    if hist_html:
+        body.append(f"<h2>호실 이력 요약</h2>{hist_html}")
+    # free space for notes taken during the consultation (paper use)
+    body.append("<h2>상담 메모</h2>" + '<div class="memo"></div>' * MEMO_LINES)
+    body.append(f'<div class="src">{_e(SOURCE)}</div>')
+    return ('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">'
+            f"<title>{_e(TITLE)} 상담용 한 장</title><style>{SHEET_CSS}</style></head>"
+            f"<body>{''.join(body)}</body></html>")
+

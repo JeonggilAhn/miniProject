@@ -471,7 +471,7 @@ def test_by_industry_guest_hidden_demo_shown():
 
 def test_download_and_checkboxes():
     at = _run("노원로 1")
-    assert len(at.get("download_button")) == 1
+    assert len(at.get("download_button")) == 2  # 노트 + 상담용 한 장
     assert [c.label for c in at.checkbox] == list(screens.CHECK_ITEMS)
     at.checkbox[0].check().run()
     assert not at.exception and at.checkbox[0].value is True
