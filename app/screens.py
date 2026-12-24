@@ -9,6 +9,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from core.pipeline import sure_note  # 화면·리포트 공통 규칙(단일 구현)
+
 SEOUL_URL = "https://golmok.seoul.go.kr"
 INDUSTRIES = ("한식", "분식", "경양식", "일식", "중국식", "호프·치킨", "카페")
 GRADE_LABEL = {"low": "낮음", "mid": "보통", "high": "높음"}
@@ -729,13 +731,6 @@ def story_title(h, demo: bool = False) -> str:
     if h.has_open_business:
         return f"{topic} 지금 가게가 영업 중이에요"
     return f"{topic} 뚜렷한 기록이 아직 없어요"
-
-
-def sure_note(n, sure) -> str:
-    """교체 수 옆 괄호. core.pipeline.sure_note와 같은 규칙(테스트로 묶음)."""
-    if not n or sure is None:
-        return ""
-    return f"(확실 {int(sure)}번)" if sure else "(모두 추정)"
 
 
 def story_body(h) -> list[str]:

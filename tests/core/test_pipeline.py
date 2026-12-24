@@ -313,10 +313,9 @@ def test_no_floor_sentence_member_guest_and_cli(art_env):
     assert d["no_floor_closed"] == 4 and d["no_floor_closed_before_2010"] == 3
 
 
-def test_sure_note_same_in_screen_and_report():
+def test_screen_uses_core_sure_note():
     from app.screens import sure_note as screen_note
     from core.pipeline import sure_note
 
-    for n, sure in [(None, None), (0, 0), (3, None), (3, 0), (3, 2), (1, 1)]:
-        assert sure_note(n, sure) == screen_note(n, sure)
+    assert screen_note is sure_note
     assert sure_note(3, 0) == "(모두 추정)" and sure_note(0, 0) == "" and sure_note(3, 2) == "(확실 2번)"
