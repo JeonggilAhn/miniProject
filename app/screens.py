@@ -89,9 +89,9 @@ GEO_ERR = {
     "timeout": "주소 검색이 지연되고 있습니다. 잠시 뒤 다시 시도해 주세요.",
     "quota": "주소 검색 이용 한도에 도달했습니다. 잠시 뒤 다시 시도해 주세요.",
     "error": "주소 검색 중 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.",
-    "no_key": "주소 검색 키가 설정되지 않았습니다. 프로젝트 키 파일의 KAKAO_REST_KEY를 확인한 뒤 앱을 다시 시작해 주세요.",
+    "no_key": "주소 검색 키 설정을 확인해 주세요.",
     "invalid_coord": "지도에서 위치를 다시 골라 주세요.",
-    "auth": "주소 검색 키 인증에 실패했습니다. KAKAO_REST_KEY 값을 확인해 주세요.",
+    "auth": "주소 검색 키 설정을 확인해 주세요.",
 }
 PARTIAL_ERR = {
     "model_load_failed": "위험 등급을 불러오지 못했습니다.",
@@ -232,6 +232,11 @@ def render_input_card(collapsed: bool) -> dict | None:
     지도는 주소 칸보다 먼저 그려야 클릭 결과를 칸에 채울 수 있다. 숨긴 동안에는 지도를 부르지 않는다.
     """
     with st.container(key="inputcard_hidden" if collapsed else "inputcard"):
+        if _demo():  # 시연 모드: 지도·문장 입력 숨김, 열려 있던 지도는 닫고 마커도 지움
+            st.session_state["map_on"] = False
+            for k in ("map_center", "map_marker", "map_msg", "map_last"):
+                st.session_state.pop(k, None)
+            return render_form()
         if not collapsed:
             render_freeform()
         if _map_usable():
@@ -242,8 +247,8 @@ def render_input_card(collapsed: bool) -> dict | None:
         return render_form()
 
 
-FF_NOTICE = ("이 앱은 문장을 저장하지 않아요. Groq(미국 회사 서버) 쪽 보관은 Groq 정책을 따라요. "
-             "이름·전화번호는 쓰지 마세요.")
+FF_NOTICE = ("입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. "
+             "이 앱은 저장하지 않고, Groq 쪽 보관은 Groq 정책을 따라요. 이름·전화번호는 쓰지 마세요.")
 FF_FAIL = "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요."
 FF_EMPTY = "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
 FF_CODE_MSG = {"empty": "문장을 입력해 주세요.", "too_long": "문장은 200자 이하로 입력해 주세요."}
@@ -862,6 +867,10 @@ def open_list_rows(h) -> list[str]:
 def render_open_list(h) -> None:
     rows = open_list_rows(h)
     if not rows:
+        return
+    if _demo():  # 시연 모드: 가게별 면적·업종·교체 수를 숨기고 개수만
+        with st.container(key="openlist"):
+            st.markdown(f"같은 층에 영업 중인 가게가 {h.n_open or len(rows)}곳 있어요.")
         return
     where = "같은 층" if h.level == "floor" else "이 호실 기록"
     more = (h.n_open or 0) - len(rows)
