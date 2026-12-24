@@ -15,7 +15,7 @@
 ## 2. 서비스 산출물 빌드
 | 순서 | 명령 | 시간 | 만드는 것 |
 |---|---|---|---|
-| 2-1 | `python -m analysis.build` | 약 3~5분 | `spots`, `cohort_table`, `closure_model.joblib`, `model_meta`, `grade_cuts`, `baseline`, `sales_dong`, `review_sample`, `manifest.json`. 서비스 모델 AUC 0.656, 등급 15.0/21.8/37.1%, 테스트 n=10,156 |
+| 2-1 | `python -m analysis.build` | 약 3~5분(추정) | `spots`, `cohort_table`, `closure_model.joblib`, `model_meta`, `grade_cuts`, `baseline`, `sales_dong`, `review_sample`, `manifest.json`. 서비스 모델 AUC 0.656, 등급 15.0/21.8/37.1%, 테스트 n=10,156 |
 | 2-2 | `python -m analysis.trdar build` | 약 1~2분 | `trdar_map`, `sales_trdar`(상권 매출). manifest 갱신 |
 
 2-1을 다시 돌리면 `sales_trdar`·`trdar_map`이 manifest에서 빠질 수 있으므로 2-2를 이어서 실행한다.

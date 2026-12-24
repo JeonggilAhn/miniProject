@@ -146,7 +146,7 @@ def validate_input(raw: dict) -> SiteQuery: ...   # 실패 시 InputError(code, 
 @dataclass(frozen=True)
 class SiteQuery:
     address: str        # 100자 이하, 제어문자 제거
-    floor: int          # -3 ~ 20, 0 제외 (12/23: 화면은 버튼 '지하 2층 이하·지하 1층·1층·2층·3층·4층 이상' + 4층 이상은 4~20 숫자). 모델 입력은 학습 범위 -2~5로 자름(core/risk.py FLOOR_CLIP, spike_floor.py: AUC 변화 없음), 호실 판정은 실제 층
+    floor: int          # -3 ~ 20, 0 제외 (12/24: 화면은 버튼 '지하 2층 이하·지하 1층·1층·2층·3층·4층 이상'. '4층 이상'을 고르면 4~20, '지하 2층 이하'를 고르면 지하 2~3 숫자 칸이 나타남). 모델 입력은 학습 범위 -2~5로 자름(core/risk.py FLOOR_CLIP, spike_floor.py: AUC 변화 없음), 호실 판정은 실제 층
     area: float         # 5 ~ 1000
     industry: Industry
     franchise: bool
@@ -317,7 +317,7 @@ class Sales:
 | 필드 | guest | member |
 |---|---|---|
 | `cohort.n`, `rate_2y`, `overall_rate_2y`, `small_sample` | 보임 | 보임 |
-| `cohort.survival`, `cohort.timing` | None | 보임 |
+| `cohort.survival`, `cohort.timing`, `cohort.by_area`, `cohort.by_industry` | None | 보임 |
 | `risk.grade`, `risk.divergence` | 보임 | 보임 |
 | `risk.factors` | None | 보임 |
 | `history`의 `level`, `n_closed`, `mean_months`, `baseline_months`, `since_year`, `has_open_business` | 보임 | 보임 |
@@ -334,7 +334,7 @@ class Sales:
 ```python
 @dataclass(frozen=True)
 class Section:
-    key: str              # "cohort" | "risk" | "history" | "questions" | "sales" | "links" | "notice"
+    key: str              # "cohort" | "risk" | "by_industry" | "history" | "questions" | "sales" | "links" | "notice"
     title: str
     lines: tuple[str, ...]   # 템플릿 문장만. HTML 없음
 
@@ -350,7 +350,7 @@ class Report:
 ### 3.7 화면의 tier·시연 모드 (12/23)
 - 머리말 오른쪽 설정 버튼(`st.popover`, 아이콘 `:material/tune:`): "보기 전환(시연)" 회원/비회원(key `view_tier`, 기본 회원)과 "시연 모드" 스위치(key `demo_mode`, 기본 끔). 계정·저장 없음.
 - 값이 바뀌면 마지막 입력으로 `analyze(raw, tier, demo_mode)`를 다시 부릅니다(전체 결과는 보관하지 않는 규칙 유지).
-- 비회원 화면: 히어로(폐업률·10칸·등급 칩), 숫자 타일 3칸, 질문 1개는 보임(12/24 CTO L8 확인: 설계로 유지, 상세도 기준 tier 가설이라 비회원은 첫 질문만). 운영자 타임라인·질문 2번째부터·더 알아보기·매출 패널은 빠지고 잠금 카드 하나("회원이면 볼 수 있어요" + 가려진 항목 이름)를 보여 줍니다. 숫자·등급은 회원과 같습니다.
+- 비회원 화면: 히어로(폐업률·10칸·등급 칩), 숫자 타일 3칸, 질문 1개는 보임(12/24 CTO L8 확인: 설계로 유지, 상세도 기준 tier 가설이라 비회원은 첫 질문만). 운영자 타임라인·질문 2번째부터·더 알아보기(면적·업종별 비교 포함)·매출 패널은 빠지고 잠금 카드 하나("회원이면 볼 수 있어요" + 가려진 항목 이름)를 보여 줍니다. 숫자·등급은 회원과 같습니다.
 - 숫자 타일 2번째 칸이 폐업 목록(`entries`)에 기대는 경우(운영자 기간 정보 없음) 비회원은 "-"와 "회원 보기"로 표시합니다.
 - 시연 모드: 한 줄 요약 바도 "자치구 + 도로명 · 층"까지만(번지·행정동 없음). 리포트·노트는 `render_report(demo_mode=True)` 문장을 씁니다. 타임라인 연도 칸은 순서("1번째", "지금")로 바꿉니다(12/23 보안 검토 반영). CLI `history --demo`도 연도(`operator_years`, `since_year`, 폐업 업소 `open_year`)를 빼고 `n_operators`만 냅니다.
 - 타임라인 아래 고지: "지금 운영자를 평가하는 정보가 아니에요. 공공데이터를 연결한 결과라 실제와 다를 수 있어요."
@@ -405,7 +405,7 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 - **질문 3 "직전 업소"**: 폐업일이 가장 늦은 업소(개업일 순 마지막이 아님).
 - **질문 7 문구**: "(임대 조건, 건물 문제 등)" 범위를 넣는다. 질문 카드 아래 고정 안내: "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않아요. 상대가 답하지 않을 수 있어요."
 - **같은 조건 설명**: "업종·면적·층이 같은"이 아니라 "업종·면적 구간·지상/지하가 같은"(층 번호·가맹·자치구는 등급에만 반영).
-- **Groq**: `_clean_text`에서 전화번호(`01x-xxxx-xxxx` 등, 하이픈·공백·점 허용)와 이메일을 `[연락처]`로 바꾼 뒤 전송. 주소는 정리된 원문에 Groq가 준 주소 핵심(도로명/지번 토큰)이 실제로 있을 때만, 면적 숫자는 원문에 그 숫자가 있을 때만 채운다(아니면 None). 안내 문구(12/24 보안 M1): "입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 이 앱은 저장하지 않고, Groq도 보관하지 않도록(Zero Data Retention) 설정했어요. 이름·전화번호는 쓰지 마세요."(12/24 Groq 콘솔 Data Controls에서 Global ZDR 켬, 사용자 계정 설정이라 다른 키로 돌리면 이 문장이 맞지 않음) 시연 모드에서는 문장 칸과 지도를 숨긴다. 범위 밖·단위 없음 면적은 "면적을 확인하지 못했어요" 안내(빈칸 안내와 구분).
+- **Groq**: `_clean_text`에서 전화번호(`01x-xxxx-xxxx` 등, 하이픈·공백·점 허용)와 이메일을 `[연락처]`로 바꾼 뒤 전송. 주소는 정리된 원문에 Groq가 준 주소 핵심(도로명/지번 토큰)이 실제로 있을 때만, 면적 숫자는 원문에 그 숫자가 있을 때만 채운다(아니면 None). 안내 문구(12/24 보안 M1): "입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. 이 앱은 저장하지 않고, 이 앱이 쓰는 Groq 계정은 보관하지 않도록(Zero Data Retention) 설정했어요. 이름·전화번호는 쓰지 마세요."(12/24 Groq 콘솔 Data Controls에서 Global ZDR 켬, 사용자 계정 설정이라 다른 키로 돌리면 이 문장이 맞지 않음) 시연 모드에서는 문장 칸과 지도를 숨긴다. 범위 밖·단위 없음 면적은 "면적을 확인하지 못했어요" 안내(빈칸 안내와 구분).
 - **모델 버전**: `model_meta.sklearn_version`과 설치 버전의 major.minor가 다르면 `model_load_failed`(로그에는 두 버전만).
 - **시연 모드**: 지도 선택 성공 문구에 주소를 넣지 않는다("주소 칸에 입력했어요").
 - **예시 주소**: 화면 placeholder·README·SKILL 예시는 실재하지 않는 주소(예: "가상로 12")를 쓴다. 커밋 파일(문서·테스트)에 실제 주소와 그 가게의 운영자 연도를 두지 않는다. 실데이터 회귀 테스트 주소는 `data/` 아래 파일(`data/processed/regression_cases.json`, 커밋 안 함)에서 읽고 없으면 skip.
@@ -416,23 +416,23 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 - `SpotHistory.no_floor_closed: int | None = None`: 같은 건물(같은 road_key, road_key가 없는 기록은 같은 jibun_key)의 폐업 기록 중 `floors`가 비어 있는 수. level이 spot·floor·building일 때만 채우고 0이면 None. 비회원에게도 보임(건수만, 연도·상호 없음). 시연 모드도 그대로.
 - `no_floor_closed_before_2010: int | None = None`: 그중 2010년 이전 개업 수(문구용).
 - 리포트 이력 섹션 끝 고정 문구: "이 건물에 층 정보가 없는 폐업 기록 {n}곳(그중 2010년 이전 개업 {m}곳)은 호실·층 수에 넣지 않았습니다." 화면도 같은 뜻의 캡션(해요체)을 이력 타일 아래에.
-- 운영자 교체 확실 표기 `sure_note(n, sure)`: n>0이고 sure>0이면 `(확실 k번)`, n>0이고 sure=0이면 `(모두 추정)`, n=0이거나 sure가 None(비회원)이면 빈 문자열. 같은 규칙이 `core/pipeline.py`와 `app/screens.py`에 두 벌 있고 `tests/core/test_pipeline.py`의 동일성 테스트로 묶었다(합치기는 발표 뒤).
+- 운영자 교체 확실 표기 `sure_note(n, sure)`: n>0이고 sure>0이면 `(확실 k번)`, n>0이고 sure=0이면 `(모두 추정)`, n=0이거나 sure가 None(비회원)이면 빈 문자열. 구현은 `core/pipeline.py` 하나이고 화면은 이를 import한다(12/24 합침).
 
 ### 3.11 12/24 최종 보안 검토 반영
 
 - `core.pipeline` 고정 문장: `QUESTIONS_CAVEAT` = "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않습니다. 상대가 답하지 않을 수 있습니다."(질문 섹션 마지막 줄, 회원·비회원), `HISTORY_CAVEAT` = "지금 운영자를 평가하는 정보가 아닙니다. 공공데이터를 연결한 결과라 실제와 다를 수 있습니다."(회원·비시연에서 운영자 줄이나 영업 중 목록이 나갈 때 이력 섹션 끝). 질문 섹션 마지막 줄은 번호 없는 안내다.
 - 시연 모드: 영업 중 가게 목록(면적·업종·교체 수) 대신 `OPEN_COUNT_DEMO` = "같은 층에 영업 중인 업소가 {n}곳 있습니다."만, 화면도 같은 뜻 한 줄. CLI `--demo`는 `open_businesses: null`(곳 수는 `n_open`).
-- 리허설 점검 `python -m core.rehearsal [--addresses data/<파일>] [--industry] [--floor] [--area]`: 키 3종을 프로세스 환경에서 빼고 네트워크를 막은 채 `data/demo_addresses.txt`의 데모 주소를 validate → geocode(캐시) → run → apply_tier(회원·비회원) → render_report(일반·시연)로 돌린다. 출력은 '데모 k: OK/FAIL <코드>'만(주소 없음), FAIL이나 네트워크 시도가 있으면 종료 코드 1.
+- 리허설 점검 `python -m core.rehearsal [--addresses data/<파일>] [--industry] [--floor] [--area]`: 키 3종을 프로세스 환경에서 빼고 새 연결(`socket.connect`·`create_connection`·`getaddrinfo`·`requests.Session.request`)을 막은 채 `data/demo_addresses.txt`의 데모 주소를 validate → geocode(캐시) → run → apply_tier(회원·비회원) → render_report(일반·시연)로 돌린다. 출력은 '데모 k: OK/FAIL <코드>'만(주소 없음), FAIL이나 네트워크 시도가 있으면 종료 코드 1.
 - 화면 오류 문구에 환경 변수 이름을 쓰지 않는다(`no_key`·`auth`는 "주소 검색 키 설정을 확인해 주세요.").
 
 ### 3.12 12/24 업종별 같은 조건 실측 (기능 ① 보조)
 
-- 목적: "이 자리에서 다른 업종이면?"에 반사실 등급 없이 **과거 실측치**로 답한다. 주소와 무관한 같은 조건 칸(면적 구간 × 지상/지하) 값이며 이 자리의 예측이 아니다.
-- `core.types.IndustryRate(industry: Industry, n: int, rate_2y: float | None, is_mine: bool)`. `rate_2y`는 n < 30(`SMALL_N`)이면 None.
-- `Cohort.by_industry: tuple[IndustryRate, ...] | None = None`: 사용자 면적 구간·지상/지하가 같은 7개 업종, 업종 순서는 `INDUSTRIES` 고정 순서(정렬하지 않음, 색·순위로 우열을 만들지 않기 위해). `core.cohort.build_by_industry(table, industry, area, floor)`(industry는 is_mine용), `run`에서 `by_area`와 같이 채우고 실패하면 None(로그만).
+- 목적: 내 업종이 같은 면적 구간·지상/지하 조건 안에서 어느 정도인지 **과거 실측치**로 맥락을 준다(12/24 강사 검토: 질문형 제목·반사실 표현 쓰지 않음). 주소와 무관한 같은 조건 칸 값이며 이 자리의 예측이 아니다.
+- `core.types.IndustryRate(industry: Industry, n: int, rate_2y: float | None, is_mine: bool, ci_lo: float | None = None, ci_hi: float | None = None)`. `rate_2y`는 n < 30(`SMALL_N`)이면 None, `ci_lo`·`ci_hi`는 Wilson 95%(비율 0~1, rate가 있을 때만).
+- `Cohort.by_industry: tuple[IndustryRate, ...] | None = None`: 사용자 면적 구간·지상/지하가 같은 7개 업종, 업종 순서는 `INDUSTRIES` 고정 순서(정렬하지 않음, 색·순위로 우열을 만들지 않기 위해). `core.cohort.build_by_industry(table, industry, area, floor)`(industry는 is_mine용), `run`에서 `by_area`와 같이 채우고 실패하면 None(로그만, 화면은 막대만 빠짐. 보조 표라 errors 코드는 두지 않음).
 - tier: guest는 None(`apply_tier`), 시연 모드는 그대로(주소 정보 없음).
-- 리포트(member): 섹션 `by_industry` "같은 면적·지상/지하의 업종별 실측" — 업종마다 "{업종} {rate:.1f}% ({n:,}곳)", n<30이면 "{업종} 표본 부족 ({n}곳)", 내 업종 끝에 " ← 선택한 업종", 마지막 줄 고정 "업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. 업종 선택은 경험·자금·상권 수요가 더 크게 좌우합니다."
-- 화면: '면적이 다를 때' 옆(더 알아보기 안)에 같은 형식의 가로 막대, 내 업종 강조, 같은 안내 문장(해요체). 비회원은 잠금 카드 항목 이름에 '업종별 비교' 추가.
+- 리포트(member): 섹션 `by_industry` "같은 면적·지상/지하 업소의 업종별 과거 기록" — 업종마다 "{업종} {rate:.1f}% ({n:,}곳, 95% 구간 {lo:.0f}~{hi:.0f}%)", 3≤n<30이면 "{업종} 표본 부족 ({n}곳)", n<3이면 "{업종} 3곳 미만"(정확한 n 숨김), 내 업종 끝에 " ← 선택한 업종", 마지막 줄 고정 "업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. 구간이 겹치는 업종끼리는 차이가 있다고 보기 어렵습니다."
+- 화면: 더 알아보기 안 면적별 기록 옆에 가로 막대(라벨에 곳 수, 95% 구간 선), 내 업종 강조, 같은 안내 문장(해요체). 제목은 질문형이 아닌 "같은 면적·지상/지하 업소의 업종별 과거 기록". 비회원은 잠금 카드 항목 이름에 '업종별 비교' 추가.
 - CLI `report --json`은 리포트 섹션을 그대로 내므로 별도 필드 없음.
 
 ## 4. 계산 정의
