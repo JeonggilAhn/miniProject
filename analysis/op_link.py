@@ -5,6 +5,7 @@
 연결 = 정규화 상호 + 자치구 + 업종(일반/휴게) + 인허가 연도가 양쪽 모두 1:1인 것만.
 상호·인허가번호·변경일은 data/raw/mfds_changes/ 중간 산출물에만 두고 spots에는 넣지 않는다.
 """
+import re
 from pathlib import Path
 
 import numpy as np
@@ -17,18 +18,30 @@ OP_COLS = ["op_info", "op_changes", "op_changes_sure", "op_tenure_bin", "op_tenu
 TENURE_LABELS = ["lt1y", "1to3y", "ge3y"]
 
 
+_PAREN = re.compile(r"[\(\[].*?[\)\]]")
+
+
 def norm_name(s) -> str | None:
     """공백·괄호(내용 포함)·법인 표기·특수문자 제거, 소문자. 빈 값이면 None."""
     s = str(s)
     s = s.replace("주식회사", "").replace("유한회사", "").replace("㈜", "").replace("(주)", "")
     s = s.replace("（", "(").replace("）", ")")
-    s = pd.Series([s]).str.replace(r"[\(\[].*?[\)\]]", " ", regex=True).iloc[0]
+    s = _PAREN.sub(" ", s)
     s = "".join(ch for ch in s.lower() if ch.isalnum())
     return s or None
 
 
 def norm_names(names: pd.Series) -> pd.Series:
-    return names.map(norm_name)
+    """고유 값마다 한 번만 정규화(같은 상호가 많아 빠름). 결과는 names.map(norm_name)과 같다."""
+    txt = names.astype(str)  # norm_name도 str()부터 시작하므로 결측도 같은 결과
+    cache = {v: norm_name(v) for v in txt.drop_duplicates()}
+    return pd.Series(txt.map(cache.get), index=names.index, name=names.name)
+
+
+def _valid_prmt(m: pd.DataFrame) -> pd.DataFrame:
+    """prmt_no가 비었거나 앞 4자리가 연도(숫자)가 아닌 행은 연결에 쓸 수 없어 제외."""
+    p = m["prmt_no"]
+    return m[p.notna() & p.astype(str).str.match(r"^\d{4}")]
 
 
 def replacements(m: pd.DataFrame) -> pd.DataFrame:
@@ -37,7 +50,7 @@ def replacements(m: pd.DataFrame) -> pd.DataFrame:
     교체 = kind rep AND reason이 `변경민원` 또는 `변경민원(지위승계 : ...)`로 시작.
     확실 = 그날 지위승계 사유가 있거나 같은 날 kind name도 있음, 추정 = 그 외.
     """
-    m = m.drop_duplicates()
+    m = _valid_prmt(m.drop_duplicates())
     chg = m["reason"].str.startswith("변경민원")
     succ = m["reason"].str.startswith("변경민원(지위승계")
     rep = m[chg & (m["kind"] == "rep")][["prmt_no", "chng_dt"]].drop_duplicates()
@@ -105,7 +118,7 @@ def short_share(spots: pd.DataFrame) -> dict:
 
 def mfds_licences(m: pd.DataFrame) -> pd.DataFrame:
     """식약처 쪽 인허가 1행(prmt_no, 정규화 상호, 자치구, 업종, 연도). 일반/휴게만."""
-    m = m.drop_duplicates()
+    m = _valid_prmt(m.drop_duplicates())
     lic = m.drop_duplicates("prmt_no")[["prmt_no", "bssh_nm", "industry", "gu"]].copy()
     lic["sec"] = lic["industry"].map(SECTOR_MFDS)
     lic = lic.dropna(subset=["sec"])

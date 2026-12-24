@@ -3,6 +3,7 @@
 python -m analysis.trdar merge   # 연도별 상권 원본 합치기(검증 후 연도 파일 삭제는 --delete)
 python -m analysis.trdar build   # trdar_map.parquet + sales_trdar.parquet
 """
+import argparse
 import json
 import struct
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .sales import MIN_MONTHLY_SALES, MIN_STORES, MONTHS_PER_QUARTER, PERIOD, QUARTERS, SVC
+from .sales import PERIOD, QUARTERS, SVC, aggregate_cell
 
 SEOUL = "data/raw/seoul"
 KEY_COLS = ["기준_년분기_코드", "상권_코드", "서비스_업종_코드"]
@@ -265,26 +266,7 @@ def build_sales_trdar(sales: pd.DataFrame, stores: pd.DataFrame, areas: pd.DataF
         if code not in known:
             continue
         for ind, comps in SVC.items():
-            sum_s = sum_n = 0.0
-            per_min, complete = [], True
-            for comp in comps:
-                ns = [t_idx.get((code, comp, q)) for q in QUARTERS]
-                ss = [s_idx.get((code, comp, q)) for q in QUARTERS]
-                if any(v is None or pd.isna(v) for v in ns):
-                    per_min.append(0)
-                    complete = False
-                    continue
-                per_min.append(int(min(ns)))
-                sum_n += float(sum(ns))
-                if any(v is None or pd.isna(v) for v in ss):
-                    complete = False
-                else:
-                    sum_s += float(sum(ss))
-            min_n = min(per_min)
-            ok = complete and min_n >= MIN_STORES and sum_n > 0
-            val = sum_s / sum_n / MONTHS_PER_QUARTER if ok else None
-            if val is not None and val < MIN_MONTHLY_SALES:
-                val = None
+            val, min_n = aggregate_cell(t_idx, s_idx, code, comps)
             rows.append({"trdar_cd": code, "trdar_name": name, "industry": ind, "monthly_sales_per_store": val,
                          "min_stores": int(min_n), "period": PERIOD})
     out = pd.DataFrame(rows)
@@ -292,13 +274,23 @@ def build_sales_trdar(sales: pd.DataFrame, stores: pd.DataFrame, areas: pd.DataF
     return out
 
 
+def _parse_args(argv):
+    ap = argparse.ArgumentParser(prog="python -m analysis.trdar", description="상권 매출 참고 표 만들기")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("merge", help="연도별 상권 원본 합치기")
+    m.add_argument("--delete", action="store_true", help="검증 통과 시 연도 파일 삭제")
+    sub.add_parser("build", help="trdar_map.parquet + sales_trdar.parquet")
+    return ap.parse_args(argv)  # 잘못된 인자는 argparse가 SystemExit(2)
+
+
 def main(argv):
+    args = _parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     root = "."
-    if argv[0] == "merge":
+    if args.cmd == "merge":
         for kind in ("sales", "store"):
-            merge_kind(kind, root, delete="--delete" in argv)
-    elif argv[0] == "build":
+            merge_kind(kind, root, delete=args.delete)
+    elif args.cmd == "build":
         from .build import write_manifest
         out = Path(root) / "data/processed"
         areas = load_areas(root)
