@@ -422,6 +422,7 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 
 - `core.pipeline` 고정 문장: `QUESTIONS_CAVEAT` = "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않습니다. 상대가 답하지 않을 수 있습니다."(질문 섹션 마지막 줄, 회원·비회원), `HISTORY_CAVEAT` = "지금 운영자를 평가하는 정보가 아닙니다. 공공데이터를 연결한 결과라 실제와 다를 수 있습니다."(회원·비시연에서 운영자 줄이나 영업 중 목록이 나갈 때 이력 섹션 끝). 질문 섹션 마지막 줄은 번호 없는 안내다.
 - 시연 모드: 영업 중 가게 목록(면적·업종·교체 수) 대신 `OPEN_COUNT_DEMO` = "같은 층에 영업 중인 업소가 {n}곳 있습니다."만, 화면도 같은 뜻 한 줄. CLI `--demo`는 `open_businesses: null`(곳 수는 `n_open`).
+- 리허설 점검 `python -m core.rehearsal [--addresses data/<파일>] [--industry] [--floor] [--area]`: 키 3종을 프로세스 환경에서 빼고 네트워크를 막은 채 `data/demo_addresses.txt`의 데모 주소를 validate → geocode(캐시) → run → apply_tier(회원·비회원) → render_report(일반·시연)로 돌린다. 출력은 '데모 k: OK/FAIL <코드>'만(주소 없음), FAIL이나 네트워크 시도가 있으면 종료 코드 1.
 - 화면 오류 문구에 환경 변수 이름을 쓰지 않는다(`no_key`·`auth`는 "주소 검색 키 설정을 확인해 주세요.").
 
 ## 4. 계산 정의
