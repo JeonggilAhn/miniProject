@@ -3,10 +3,21 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .types import AREA_BINS, AreaRate, Cohort
+from .types import AREA_BINS, INDUSTRIES, AreaRate, Cohort, IndustryRate
 
 SMALL_N = 30
 TIMING_MIN_AT_RISK = 100
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson 95% interval for k/n as fractions (0..1)."""
+    if n <= 0:
+        return 0.0, 1.0
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return max(0.0, c - h), min(1.0, c + h)
 
 
 def area_bin(area: float) -> str:
@@ -54,4 +65,20 @@ def build_by_area(table: pd.DataFrame, industry: str, area: float, floor: int) -
         n = 0 if r.empty else int(r.iloc[0]["n"])
         rate = float(r.iloc[0]["rate_2y"]) if n >= SMALL_N else None
         out.append(AreaRate(b, n, rate, b == mine))
+    return tuple(out)
+
+
+def build_by_industry(table: pd.DataFrame, industry: str, area: float, floor: int) -> tuple[IndustryRate, ...]:
+    """Past observed 2y closure rate per industry (same area bin, same above/below ground). Always 7 items, INDUSTRIES order."""
+    under = floor < 0
+    sub = table[(table["area_bin"] == area_bin(area)) & (table["underground"] == under)]
+    out = []
+    for ind in INDUSTRIES:
+        r = sub[sub["industry"] == ind]
+        n = 0 if r.empty else int(r.iloc[0]["n"])
+        rate = float(r.iloc[0]["rate_2y"]) if n >= SMALL_N else None
+        lo = hi = None
+        if rate is not None:
+            lo, hi = wilson(round(rate * n), n)
+        out.append(IndustryRate(ind, n, rate, ind == industry, lo, hi))
     return tuple(out)

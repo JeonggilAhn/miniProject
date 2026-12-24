@@ -35,6 +35,8 @@ CSS = """<style>
 .st-key-summarybar p { margin: 0; font-weight: 600; }
 .st-key-inputcard_hidden { display: none !important; }
 [class*="st-key-panel"] { padding: 14px 16px; }
+.st-key-areanotice { background: #F4F0FC; border: 1px solid #D9CFF5; border-left: 5px solid #6D4AC9; border-radius: 12px; padding: 14px 18px; }
+.st-key-areanotice p { margin: 0; }
 
 .st-key-hero_eyebrow p { font-size: 13px; font-weight: 700; color: #1E5F8A; margin: 0; letter-spacing: .02em; }
 .st-key-hero_head p { font-size: 28px; word-break: keep-all; font-weight: 800; line-height: 1.35; margin: 4px 0 0; }

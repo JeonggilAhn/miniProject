@@ -86,8 +86,8 @@ def _frame(n, area=30.0):
         "사업장명": [f"가게{i}" for i in range(n)], "업종": ["한식"] * n, "industry": ["한식"] * n,
         "open": pd.Timestamp("2022-01-01") + pd.to_timedelta(np.arange(n), "D"),
         "close": pd.Timestamp("2023-01-01"), "closed": True,
-        "지번주소": ["서울특별시 강남구 역삼동 1-1"] * n,
-        "도로명주소": ["서울특별시 강남구 테헤란로 1, 2층 201호 (역삼동)"] * n,
+        "지번주소": ["서울특별시 강남구 가나동 1-1"] * n,
+        "도로명주소": ["서울특별시 강남구 가나다로 1, 2층 201호 (가나동)"] * n,
         "area": area, "gu": "강남구", "days": 365})
 
 
@@ -95,7 +95,7 @@ def test_spots_has_no_name_or_raw_address_columns():
     sp = make_spots(add_keys(_frame(3)))
     assert list(sp.columns) == ["road_key", "jibun_key", "floors", "area", "industry", "open_date", "close_date", "is_open"]
     assert not any("사업장" in c or "주소" in c for c in sp.columns)
-    assert sp.loc[0, "road_key"] == "강남구|테헤란로|1-0" and sp.loc[0, "jibun_key"] == "강남구|역삼동|1-1"
+    assert sp.loc[0, "road_key"] == "강남구|가나다로|1-0" and sp.loc[0, "jibun_key"] == "강남구|가나동|1-1"
     assert sp.loc[0, "floors"] == [2] and not sp.loc[0, "is_open"]
 
 

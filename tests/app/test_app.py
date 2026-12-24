@@ -15,10 +15,13 @@ def _run(address, floor=1, area=30.0, industry="호프·치킨", franchise="아�
     assert not at.exception
     at.text_input(key="addr_input").set_value(address)
     if floor >= 4:
-        at.pills(key="floor_pill").set_value("4층 이상")
+        at.pills(key="floor_pill").set_value("4층 이상").run()  # 숫자 칸은 고른 뒤에 나타난다
         at.number_input(key="floor_high").set_value(floor)
+    elif floor <= -2:
+        at.pills(key="floor_pill").set_value("지하 2층 이하").run()
+        at.number_input(key="floor_bdepth").set_value(abs(floor))
     else:
-        at.pills(key="floor_pill").set_value(screens.floor_label(floor) if floor > -2 else "지하 2층 이하")
+        at.pills(key="floor_pill").set_value(screens.floor_label(floor))
     at.number_input(key="area_input").set_value(area)
     at.pills(key="industry_pill").set_value(industry)
     at.segmented_control(key="franchise_btn").set_value(franchise)
@@ -55,7 +58,7 @@ def test_first_screen():
     at = AppTest.from_file("app/main.py", default_timeout=30).run()
     assert not at.exception
     t = _text(at)
-    assert "카카오로 전송" in t and "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
+    assert "카카오로 보내져요" in t and "저장하지 않아요" in t and "같은 조건 폐업률과 호실 이력을 살펴봐요" in t
     assert not _has_button(at, "edit_btn")  # 첫 화면은 입력 카드가 펼쳐져 있다
 
 
@@ -64,7 +67,7 @@ def test_normal():
     assert not at.exception
     t = _clean(at)
     assert "2,039곳" in t and "28.0%" in t and "높음" in t
-    assert len(at.get("vega_lite_chart")) == 3  # 면적별, 가게가 버틴 기간, 폐업 시기 (픽토그램은 아이콘)
+    assert len(at.get("vega_lite_chart")) == 4  # 면적별, 업종별, 가게가 버틴 기간, 폐업 시기 (픽토그램은 아이콘)
     assert "업소 A" not in t and "업소 B" not in t and "과거 통계" in t
     assert "2017년 안" in t and "6개월 영업하고 문을 닫았어요" in t
     assert "평균 8.4개월 영업" in t and "폐업 3곳, 평균 8.4개월" in t
@@ -415,7 +418,7 @@ def test_pictogram_cells():
 
 def test_by_area_shown_and_hidden(monkeypatch):
     t = _text(_run("노원로 1"))
-    assert "면적이 다르면? (과거 실제 기록)" in t
+    assert "같은 업종·층의 면적별 과거 기록" in t
     from app import fake_result
     orig = fake_result.run
     monkeypatch.setattr(fake_result, "run", lambda q, l: (lambda r: r.__class__(
@@ -423,8 +426,47 @@ def test_by_area_shown_and_hidden(monkeypatch):
         r.risk, r.history, r.questions, r.sales, r.errors, r.tier))(orig(q, l)))
     monkeypatch.setitem(backend_adapter._FUNCS, "run", fake_result.run)
     at = _run("노원로 1")
-    assert not at.exception and "면적이 다르면?" not in _text(at)
-    assert len(at.get("vega_lite_chart")) == 2
+    assert not at.exception and "같은 업종·층의 면적별 과거 기록" not in _text(at)
+    assert len(at.get("vega_lite_chart")) == 3  # 업종별, 가게가 버틴 기간, 폐업 시기
+
+
+def test_by_industry_member_shown():
+    at = _run("노원로 1")
+    t = _text(at)
+    assert not at.exception
+    assert "같은 면적·지상/지하 업소의 업종별 과거 기록" in t
+    assert screens.BY_INDUSTRY_CAPTION in t
+    assert any("면적별·업종별 기록" in e.label for e in at.expander)  # 더 알아보기 제목
+    assert len(at.get("vega_lite_chart")) == 4
+    # 코어 리포트 섹션 문장이 화면에 한 번 더 나오지 않는다
+    assert "선택한 업종" not in t and "표본 부족 (25곳)" not in t
+
+
+def test_by_industry_chart_order_mine_and_small_sample():
+    from app import fake_result
+    q = fake_result.validate_input({"address": "노원로 1", "floor": 1, "area": 30.0,
+                                    "industry": "일식", "franchise": False})
+    rows = fake_result.run(q, fake_result.geocode("노원로 1")).cohort.by_industry
+    assert [r.industry for r in rows] == list(screens.INDUSTRIES)
+    spec = screens.by_industry_chart(rows).to_dict()
+    ds = next(iter(spec["datasets"].values()))
+    names = [d["업종"].split(" · ")[0] for d in ds]
+    assert names == list(screens.INDUSTRIES)  # 정렬하지 않음
+    assert [d["업종"].split(" · ")[0] for d in ds if d["내 업종"]] == ["일식"]
+    assert [d["업종"] for d in ds if d["업종"].startswith("중국식")] == ["중국식 · 3곳 미만"]
+    assert ds[0]["업종"] == "한식 · 5,200곳" and ds[0]["하한"] is not None
+    assert next(d for d in ds if d["업종"].startswith("중국식"))["하한"] is None
+    assert spec["layer"][0]["encoding"]["x"]["scale"]["domain"] == [0, 1]
+
+
+def test_by_industry_guest_hidden_demo_shown():
+    at = _run("노원로 1")
+    _set_view(at, tier="비회원")
+    g = _text(at)
+    assert "업종별 과거 기록" not in g and "업종별 비교" in g
+    assert len(at.get("vega_lite_chart")) == 0
+    at = _set_view(_run("노원로 1"), tier="회원", demo=True)
+    assert "같은 면적·지상/지하 업소의 업종별 과거 기록" in _text(at)
 
 
 def test_download_and_checkboxes():
@@ -446,9 +488,35 @@ def test_checklist_cleared_on_new_analysis():
     assert all(c.value is False for c in at.checkbox)
 
 
-def test_floor_high_caption_shown():
+def test_floor_number_box_only_for_high_or_deep_basement():
     at = AppTest.from_file("app/main.py", default_timeout=30).run()
-    assert any("4층 이상을 골랐을 때만" in c.value for c in at.caption)
+    keys = lambda: {w.key for w in at.number_input}
+    assert "floor_high" not in keys() and "floor_bdepth" not in keys()
+    at.pills(key="floor_pill").set_value("4층 이상").run()
+    assert at.number_input(key="floor_high").label == "몇 층" and "floor_bdepth" not in keys()
+    at.pills(key="floor_pill").set_value("지하 2층 이하").run()
+    assert at.number_input(key="floor_bdepth").label == "지하 몇 층" and "floor_high" not in keys()
+    assert at.number_input(key="floor_bdepth").max == 3 and at.number_input(key="floor_bdepth").min == 2
+    at.pills(key="floor_pill").set_value("2층").run()
+    assert "floor_high" not in keys() and "floor_bdepth" not in keys()
+
+
+def test_unsubmitted_text_survives_floor_click():
+    at = AppTest.from_file("app/main.py", default_timeout=30).run()
+    at.text_input(key="addr_input").set_value("노원로 치다만")
+    at.number_input(key="area_input").set_value(77.0)
+    at.pills(key="floor_pill").set_value("4층 이상").run()
+    assert at.text_input(key="addr_input").value == "노원로 치다만"
+    assert at.number_input(key="area_input").value == 77.0
+    at.number_input(key="floor_high").set_value(7)
+    at.pills(key="floor_pill").set_value("지하 2층 이하").run()
+    assert at.text_input(key="addr_input").value == "노원로 치다만"
+    assert at.number_input(key="area_input").value == 77.0
+
+
+def test_basement_depth_flows_to_query():
+    at = _run("노원로 1", floor=-3)
+    assert at.session_state["outcome"].result.query.floor == -3
 
 
 def test_note_markdown():
@@ -614,20 +682,22 @@ def test_input_stays_open_after_failure():
 # ---- 판정 단위·면적 안내 ----
 def test_area_mismatch_notice_and_button():
     at = _run("노원로 같은층")
-    assert any("같은 층 기록 면적: 40㎡ · 58.2㎡." in i.value for i in at.info)
-    assert any("면적이 다르면 같은 호실로 보지 않습니다" in i.value for i in at.info)
-    assert at.button(key="reanalyze_1").label == "58.2㎡로 다시 분석"
+    md = [m.value for m in at.markdown]
+    assert any("입력한 30㎡와 이 층 기록 면적이 달라요" in m for m in md)
+    assert at.button(key="reanalyze_0").label == "40㎡"
+    assert any("계약서·건축물대장 면적으로 확인해 주세요" in c.value for c in at.caption)
+    assert at.button(key="reanalyze_1").label == "58.2㎡"
     at.button(key="reanalyze_1").click().run()
     assert not at.exception
     assert at.number_input(key="area_input").value == 58.2
     assert at.session_state["outcome"].result.query.area == 58.2
-    assert not any("같은 층 기록 면적" in i.value for i in at.info)  # 이제 ±15% 안
+    assert not any("이 층 기록 면적이 달라요" in m.value for m in at.markdown)  # 이제 ±15% 안
     assert _has_button(at, "edit_btn")  # 다시 분석 뒤에도 접힌 상태
 
 
 def test_area_notice_hidden_when_close_or_not_floor():
-    assert not any("같은 층 기록 면적" in i.value for i in _run("노원로 같은층", area=41.0).info)
-    assert not any("같은 층 기록 면적" in i.value for i in _run("노원로 1").info)
+    gone = lambda at: not any("이 층 기록 면적이 달라요" in m.value for m in at.markdown)
+    assert gone(_run("노원로 같은층", area=41.0)) and gone(_run("노원로 1"))
 
 
 def test_auto_area_resets_on_new_address():
@@ -850,7 +920,7 @@ def test_demo_hides_years_in_title_and_tiles():
 
 def test_floor_from_choice_and_label():
     f = screens.floor_from_choice
-    assert f("1층", 4) == 1 and f("지하 1층", 4) == -1 and f("지하 2층 이하", 4) == -2
+    assert f("1층", 4) == 1 and f("지하 1층", 4) == -1 and f("지하 2층 이하", 3) == -3 and f("지하 2층 이하", None) == -2 and f("지하 2층 이하", 9) == -3
     assert f("4층 이상", 7) == 7 and f("4층 이상", 99) == 20 and f(None, 4) == 1
     assert screens.floor_label(-1) == "지하 1층" and screens.floor_label(3) == "3층"
 
@@ -999,3 +1069,11 @@ def test_no_env_var_names_in_user_text():
     assert not any("KAKAO_" in s or "GROQ_" in s or "_KEY" in s for s in texts)
     assert screens.GEO_ERR["no_key"] == "주소 검색 키 설정을 확인해 주세요."
     assert "KAKAO_" not in inspect.getsource(screens) and "GROQ_" not in inspect.getsource(screens)
+
+
+def test_question_caveat_not_rendered_as_card():
+    from core.pipeline import HISTORY_CAVEAT, QUESTIONS_CAVEAT
+    at = _run("노원로 여러가게")
+    t = _clean(at)
+    assert QUESTIONS_CAVEAT not in t and HISTORY_CAVEAT not in t
+    assert screens.QUESTION_CAVEAT in t

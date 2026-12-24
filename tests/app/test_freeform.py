@@ -112,7 +112,7 @@ def test_adapter_fill_never_raises(monkeypatch):
 
 
 def test_floor_widget_values():
-    assert screens._floor_widget_values(-3) == ("지하 2층 이하", None)
+    assert screens._floor_widget_values(-3) == ("지하 2층 이하", 3)
     assert screens._floor_widget_values(-1) == ("지하 1층", None)
     assert screens._floor_widget_values(2) == ("2층", None)
     assert screens._floor_widget_values(7) == ("4층 이상", 7)
@@ -121,7 +121,7 @@ def test_floor_widget_values():
 
 
 def test_groq_notice_and_placeholder_fictional():
-    assert "Groq 정책을 따라요" in screens.FF_NOTICE and "저장하지 않고" in screens.FF_NOTICE and "주소 포함" in screens.FF_NOTICE
+    assert "보관하지 않도록" in screens.FF_NOTICE and "저장하지 않고" in screens.FF_NOTICE and "주소 포함" in screens.FF_NOTICE and "이 앱이 쓰는 Groq 계정" in screens.FF_NOTICE
     at = AppTest.from_file("app/main.py", default_timeout=30).run()
-    assert "Groq 정책을 따라요" in _ff_text(at) or "Groq 정책을 따라요" in _text(at)
+    assert "보관하지 않도록" in _ff_text(at) or "보관하지 않도록" in _text(at)
     assert [t.placeholder for t in at.text_area if t.key == "ff_text"] == ["예: 가상로 12 1층 20평 일식집, 개인 가게"]

@@ -89,7 +89,7 @@ def test_spots_has_no_name_or_licence_columns(tmp_path):
             ["20150000001", "가가", "일반음식점", "강남구", "20180101", "변경민원", "name"]])
     m.to_parquet(tmp_path / O.MFDS_FILE)
     raw = pd.DataFrame({"관리번호": ["A", "B"], "사업장명": ["가가", "가가"], "src": ["일반", "일반"],
-                        "지번주소": ["서울특별시 강남구 역삼동 1", "서울특별시 강남구 역삼동 2"],
+                        "지번주소": ["서울특별시 강남구 가나동 1", "서울특별시 강남구 가나동 2"],
                         "open": pd.to_datetime(["2015-03-01", "2010-03-01"]), "closed": [False, True]})
     d = pd.DataFrame({"관리번호": ["A", "B"], "road_key": ["a", "b"], "jibun_key": ["a", "b"],
                       "floors": [[1], [1]], "area": [10, 10], "industry": ["한식", "한식"],

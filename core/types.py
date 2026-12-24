@@ -61,6 +61,16 @@ class AreaRate:
 
 
 @dataclass(frozen=True)
+class IndustryRate:
+    industry: Industry
+    n: int
+    rate_2y: float | None
+    is_mine: bool
+    ci_lo: float | None = None  # Wilson 95%, fraction 0..1 (set when rate_2y is not None)
+    ci_hi: float | None = None
+
+
+@dataclass(frozen=True)
 class Cohort:
     industry: Industry
     area_bin: AreaBin
@@ -72,6 +82,7 @@ class Cohort:
     survival: dict[int, float] | None
     timing: tuple[float, ...] | None
     by_area: tuple[AreaRate, ...] | None = None
+    by_industry: tuple[IndustryRate, ...] | None = None
 
 
 @dataclass(frozen=True)

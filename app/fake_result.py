@@ -66,6 +66,16 @@ class AreaRate:
 
 
 @dataclass(frozen=True)
+class IndustryRate:
+    industry: str
+    n: int
+    rate_2y: Optional[float]
+    is_mine: bool
+    ci_lo: Optional[float] = None
+    ci_hi: Optional[float] = None
+
+
+@dataclass(frozen=True)
 class Cohort:
     industry: str
     area_bin: str
@@ -77,6 +87,7 @@ class Cohort:
     survival: Optional[dict]
     timing: Optional[tuple]
     by_area: Optional[tuple] = None
+    by_industry: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -261,6 +272,15 @@ def run(query: SiteQuery, loc: Location) -> SiteResult:
         AreaRate(b, n, r, b == mine) for b, n, r in (
             ("<20", 640, 0.31), ("20~33", 2039, 0.28), ("33~50", 900, 0.24),
             ("50~100", 420, 0.165), ("100+", 12, None))))
+    def _ind(ind, n, r):
+        kw = {}
+        if r is not None and n >= 30:
+            kw = {"ci_lo": max(r - 0.03, 0.0), "ci_hi": min(r + 0.03, 1.0)}
+        return IndustryRate(ind, n, r, ind == query.industry, **kw)
+    cohort = replace(cohort, by_industry=tuple(
+        _ind(ind, n, r) for ind, n, r in (
+            ("한식", 5200, 0.27), ("분식", 1800, 0.31), ("경양식", 640, 0.24), ("일식", 980, 0.22),
+            ("중국식", 2, None), ("호프·치킨", 410, 0.26), ("카페", 3100, 0.34))))
     if "표본" in addr:
         cohort = replace(cohort, n=12, small_sample=True, timing=None)
     risk = Risk(
@@ -332,7 +352,7 @@ def apply_tier(result: SiteResult, tier: str) -> SiteResult:
         return replace(result, tier=tier)
     c, r, h = result.cohort, result.risk, result.history
     if c is not None:
-        c = replace(c, survival=None, timing=None, by_area=None)
+        c = replace(c, survival=None, timing=None, by_area=None, by_industry=None)
     if r is not None:
         r = replace(r, factors=None)
     if h is not None:
@@ -358,6 +378,22 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
         if r.divergence:
             lines.append(r.divergence.sentence)
         secs.append(Section("risk", "보조 위험 등급", tuple(lines)))
+    if c is not None and c.by_industry and result.tier != "guest":
+        bl = []
+        for x in c.by_industry:
+            lo, hi = getattr(x, "ci_lo", None), getattr(x, "ci_hi", None)
+            if x.n < 3:
+                s = f"{x.industry} 3곳 미만"
+            elif x.rate_2y is None:
+                s = f"{x.industry} 표본 부족 ({x.n}곳)"
+            elif lo is not None and hi is not None:
+                s = f"{x.industry} {x.rate_2y * 100:.1f}% ({x.n:,}곳, 95% 구간 {lo * 100:.0f}~{hi * 100:.0f}%)"
+            else:
+                s = f"{x.industry} {x.rate_2y * 100:.1f}% ({x.n:,}곳)"
+            bl.append(s + (" ← 선택한 업종" if x.is_mine else ""))
+        from core.pipeline import BY_INDUSTRY_NOTE  # same note as core, no second copy
+        bl.append(BY_INDUSTRY_NOTE)
+        secs.append(Section("by_industry", "같은 면적·지상/지하 업소의 업종별 과거 기록", tuple(bl)))
     h = result.history
     if h is not None:
         if h.level == "none":
@@ -369,7 +405,8 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
                 lines += ("현재 영업 중인 업소가 있습니다.",)
         secs.append(Section("history", "이 호실의 이력", lines))
     if result.questions:
-        secs.append(Section("questions", "계약 전 확인 질문", tuple(q.text for q in result.questions)))
+        from core.pipeline import QUESTIONS_CAVEAT  # same last line as the real report
+        secs.append(Section("questions", "계약 전 확인 질문", tuple(q.text for q in result.questions) + (QUESTIONS_CAVEAT,)))
     s = result.sales
     if s is not None:
         if s.status == "ok":

@@ -10,7 +10,7 @@ from core.types import GeocodeError, Location
 
 geo_mod = importlib.import_module("core.geocode")
 LOC = Location("노원구|상계로|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동", 37.65, 127.07)
-ADDR = "서울 노원구 상계로 12 비밀빌딩"
+ADDR = "서울 노원구 가상로 12 비밀빌딩"
 BASE = ["--address", ADDR, "--floor", "1", "--area", "30", "--industry", "호프·치킨"]
 FORBIDDEN = ("비밀빌딩", "KAKAO", "KakaoAK", "permit", "open_date", "close_date", "인허가번호")
 

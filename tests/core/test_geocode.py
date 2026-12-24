@@ -12,7 +12,7 @@ DOC = {"x": "127.0", "y": "37.6",
        "address": {"region_1depth_name": "서울", "region_2depth_name": "노원구", "region_3depth_name": "상계동",
                    "region_3depth_h_name": "상계1동", "main_address_no": "100", "sub_address_no": "1",
                    "h_code": "1135060000"},
-       "road_address": {"region_1depth_name": "서울", "region_2depth_name": "노원구", "road_name": "상계로 12길",
+       "road_address": {"region_1depth_name": "서울", "region_2depth_name": "노원구", "road_name": "가상로 12길",
                         "main_building_no": "12", "sub_building_no": ""}}
 
 
@@ -41,10 +41,10 @@ def test_ok_and_cache(monkeypatch):
         calls.append(url)
         return Resp(200, {"documents": [DOC]})
     patch(monkeypatch, fake)
-    loc = geocode("노원구 상계로 12길 12")
+    loc = geocode("노원구 가상로 12길 12")
     assert (loc.road_key, loc.jibun_key, loc.gu, loc.dong_code, loc.dong_name) == (
-        "노원구|상계로12길|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")
-    geocode("노원구 상계로 12길 12")
+        "노원구|가상로12길|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")
+    geocode("노원구 가상로 12길 12")
     assert len(calls) == 1
 
 
@@ -136,8 +136,8 @@ def test_load_runtime_keys_existing_wins(tmp_path, monkeypatch):
 # ---- geocode_point ----
 from core import geocode_point, InputError  # noqa: E402
 
-PT_ROAD = {"address_name": "서울 노원구 상계로12길 12", "region_1depth_name": "서울", "region_2depth_name": "노원구",
-           "road_name": "상계로 12길", "main_building_no": "12", "sub_building_no": ""}
+PT_ROAD = {"address_name": "서울 노원구 가상로12길 12", "region_1depth_name": "서울", "region_2depth_name": "노원구",
+           "road_name": "가상로 12길", "main_building_no": "12", "sub_building_no": ""}
 PT_ADDR = {"address_name": "서울 노원구 상계동 100-1", "region_1depth_name": "서울", "region_2depth_name": "노원구",
            "region_3depth_name": "상계동", "main_address_no": "100", "sub_address_no": "1"}
 H_RESP = {"documents": [{"region_type": "B", "code": "1"},
@@ -158,9 +158,9 @@ def test_point_ok_road_and_cache(monkeypatch):
     calls = []
     patch(monkeypatch, pt_fake({"road_address": PT_ROAD, "address": PT_ADDR}, calls))
     loc, disp = geocode_point(37.6554, 127.0613)
-    assert disp == "서울 노원구 상계로12길 12"
+    assert disp == "서울 노원구 가상로12길 12"
     assert (loc.road_key, loc.jibun_key, loc.gu, loc.dong_code, loc.dong_name) == (
-        "노원구|상계로12길|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")
+        "노원구|가상로12길|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")
     assert calls[0][1]["x"].startswith("127.0613") and calls[0][1]["y"].startswith("37.6554")
     geocode_point(37.6554, 127.0613)
     assert len(calls) == 2  # address + region, second call cached
@@ -239,7 +239,7 @@ def test_point_no_key_leak(monkeypatch):
 # ---- lat/lng, JS key ----
 def test_geocode_fills_latlng(monkeypatch):
     patch(monkeypatch, lambda url, **kw: Resp(200, {"documents": [DOC]}))
-    loc = geocode("노원구 상계로 12길 12")
+    loc = geocode("노원구 가상로 12길 12")
     assert loc.lat == 37.6 and loc.lng == 127.0
 
 

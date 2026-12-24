@@ -2,7 +2,7 @@ import pytest
 
 from core import InputError, validate_input
 
-OK = {"address": "노원구 상계로 12", "floor": 1, "area": 30, "industry": "카페", "franchise": False}
+OK = {"address": "노원구 가상로 12", "floor": 1, "area": 30, "industry": "카페", "franchise": False}
 
 
 def code(**kw):

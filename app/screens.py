@@ -9,6 +9,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from core.pipeline import HISTORY_CAVEAT, QUESTIONS_CAVEAT, sure_note  # 화면·리포트 공통 규칙(단일 구현)
+
 SEOUL_URL = "https://golmok.seoul.go.kr"
 INDUSTRIES = ("한식", "분식", "경양식", "일식", "중국식", "호프·치킨", "카페")
 GRADE_LABEL = {"low": "낮음", "mid": "보통", "high": "높음"}
@@ -26,6 +28,7 @@ AREA_DEFAULT = 30.0
 FLOOR_CHOICES = ("지하 2층 이하", "지하 1층", "1층", "2층", "3층", "4층 이상")
 FLOOR_VALUE = {"지하 2층 이하": -2, "지하 1층": -1, "1층": 1, "2층": 2, "3층": 3}
 FLOOR_HIGH_MAX = 20
+FLOOR_BASEMENT_MAX = 3  # core.validate.check_floor 가 받는 가장 깊은 지하(-3)
 UNLINKED_NOTE = "운영자 교체 정보 없음(식약처 변경 기록 없음)"
 OPERATOR_NOTE = ("운영자 교체는 영업 신고의 대표자 변경(양도·상속·법인 대표 변경 포함)이며, 장사가 잘돼서 넘긴 경우와 "
                  "어려워서 넘긴 경우를 구분하지 못합니다. 실제보다 많게 나올 수 있습니다.")
@@ -248,7 +251,8 @@ def render_input_card(collapsed: bool) -> dict | None:
 
 
 FF_NOTICE = ("입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. "
-             "이 앱은 저장하지 않고, Groq 쪽 보관은 Groq 정책을 따라요. 이름·전화번호는 쓰지 마세요.")
+             "이 앱은 저장하지 않고, 이 앱이 쓰는 Groq 계정은 보관하지 않도록(Zero Data Retention) 설정했어요. "
+             "이름·전화번호는 쓰지 마세요.")
 FF_FAIL = "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요."
 FF_EMPTY = "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
 FF_CODE_MSG = {"empty": "문장을 입력해 주세요.", "too_long": "문장은 200자 이하로 입력해 주세요."}
@@ -256,9 +260,9 @@ FF_DONE = "채운 값을 확인하고 살펴보기를 눌러 주세요."
 
 
 def _floor_widget_values(f: int) -> tuple[str, int | None]:
-    """층 정수 -> (층 버튼 라벨, 4층 이상 숫자 칸 값 또는 None)."""
+    """층 정수 -> (층 버튼 라벨, 숫자 칸 값). 숫자 칸은 4층 이상(층)·지하 2층 이하(깊이), 나머지는 None."""
     if f <= -2:
-        return "지하 2층 이하", None
+        return "지하 2층 이하", min(abs(int(f)), FLOOR_BASEMENT_MAX)
     if f >= 4:
         return "4층 이상", min(int(f), FLOOR_HIGH_MAX)
     return floor_label(f), None
@@ -282,10 +286,7 @@ def fill_form_from_text() -> None:
     if f.floor is None:
         st.session_state["floor_pill"] = None
     else:
-        label, high = _floor_widget_values(int(f.floor))
-        st.session_state["floor_pill"] = label
-        if high is not None:
-            st.session_state["floor_high"] = high
+        _set_floor_state(int(f.floor))
     st.session_state.pop("area_pending", None)
     st.session_state.pop("area_auto", None)
     st.session_state["area_input"] = None if f.area is None else min(max(float(f.area), 5.0), 1000.0)
@@ -333,7 +334,7 @@ def render_header() -> tuple[str, bool]:
         with left:
             with st.container(key="brand"):
                 st.image(str(LOGO_PATH), width=220)
-            st.markdown("#### 이 자리, 괜찮을까?")
+            st.markdown("#### 이 가게 자리, 괜찮을까?")
             st.caption("서울 음식점·카페 자리의 같은 조건 폐업률과 호실 이력을 살펴봐요")
         with right:
             with st.popover("설정", icon=":material/tune:", width="stretch", key="settings_pop"):
@@ -369,19 +370,25 @@ def render_form() -> dict | None:
     # 기본값은 session_state로만 둔다 (default=와 같이 쓰면 콜백이 값을 바꿀 때 Streamlit 경고)
     for k, v in (("floor_pill", "1층"), ("franchise_btn", "아니오"), ("industry_pill", INDUSTRIES[0])):
         st.session_state.setdefault(k, v)
-    # 문장 채우기·지도 선택이 값을 넣으면 form_gen이 바뀐다. 새 폼이라 손으로 치다 만 값이 덮어쓰지 않는다.
-    with st.form(f"site_form_{st.session_state.get('form_gen', 0)}", border=False):
+    # 12/24: st.form을 쓰지 않는다. 층 버튼을 눌러야 숫자 칸이 나타나는데, 폼 안의 위젯은 눌러도 다시 실행되지
+    # 않기 때문이다. 폼 밖의 일반 위젯은 값이 바뀔 때(칸을 벗어나거나 Enter) session_state에 반영되므로
+    # 층 버튼을 누르는 순간 주소 칸 입력이 먼저 확정돼 사라지지 않는다. 채우기·지도 선택은 session_state 키를
+    # 위젯을 그리기 전에 바꾸므로 그대로 동작한다.
+    with st.container(key="siteform"):
         address = st.text_input("주소 (도로명 또는 지번)", max_chars=100, placeholder="예: 가상로 12",
                                 key="addr_input")
-        c_fp, c_fh = st.columns([4, 1.2], vertical_alignment="bottom")
+        c_fp, c_fh = st.columns([3.5, 1.5], vertical_alignment="bottom")
         with c_fp:
             floor_pick = st.pills("층", FLOOR_CHOICES, selection_mode="single", key="floor_pill")
-        with c_fh:
-            floor_high = st.number_input("4층 이상이면 몇 층", min_value=4, max_value=FLOOR_HIGH_MAX, value=4,
-                                         step=1, key="floor_high",
-                                         help="4층 이상을 골랐을 때만 적용돼요.")
-            st.caption("4층 이상을 골랐을 때만 적용돼요.")
-        floor = None if floor_pick is None else floor_from_choice(floor_pick, floor_high)
+        floor_num = None
+        with c_fh:  # 숫자 칸은 '4층 이상'·'지하 2층 이하'를 골랐을 때만
+            if floor_pick == "4층 이상":
+                floor_num = st.number_input("몇 층", min_value=4, max_value=FLOOR_HIGH_MAX, step=1,
+                                            key="floor_high")
+            elif floor_pick == "지하 2층 이하":
+                floor_num = st.number_input("지하 몇 층", min_value=2, max_value=FLOOR_BASEMENT_MAX, step=1,
+                                            key="floor_bdepth")
+        floor = None if floor_pick is None else floor_from_choice(floor_pick, floor_num)
         c_area, c_fr = st.columns([1, 1.4])
         if "area_pending" in st.session_state:  # 위젯을 그리기 전에만 값을 바꿀 수 있다
             st.session_state["area_input"] = st.session_state.pop("area_pending")
@@ -395,8 +402,8 @@ def render_form() -> dict | None:
                                              key="franchise_btn")
         industry = st.pills("업종", INDUSTRIES, selection_mode="single",
                             format_func=lambda x: f"{INDUSTRY_ICON.get(x, '')} {x}", key="industry_pill")
-        st.caption("주소는 카카오로 전송돼요. 이름·연락처 등 개인정보는 입력하지 마세요.")
-        submitted = st.form_submit_button("살펴보기", type="primary", width="stretch", key="submit_btn")
+        st.caption("주소는 검색을 위해 카카오로 보내져요. 이 앱은 저장하지 않아요. 이름·연락처는 적지 마세요.")
+        submitted = st.button("살펴보기", type="primary", width="stretch", key="submit_btn")
     if st.session_state.get("area_reset_note"):
         st.caption(f"새 주소라 앞 주소에서 가져온 면적 대신 기본값 {AREA_DEFAULT:g}㎡로 분석했어요. "
                    "계약서 면적으로 바꿔 다시 살펴보세요.")
@@ -435,13 +442,23 @@ def stale_auto_area(address: str, area: float) -> bool:
     return bool(auto) and str(address).strip() != auto[0] and abs(float(area) - auto[1]) < 1e-9
 
 
-def floor_from_choice(pick: str | None, high: int | float | None) -> int:
-    """버튼 선택 -> 층 정수. '4층 이상'은 숫자 칸 값(4~20), 지하 2층 이하는 -2.
+def floor_from_choice(pick: str | None, num: int | float | None) -> int:
+    """버튼 선택 -> 층 정수. '4층 이상'은 숫자 칸 값(4~20), '지하 2층 이하'는 -(숫자 칸 값, 2~3), 없으면 -2.
 
     선택 해제(None)는 호출 전에 빈 칸 경고로 걸러지므로, 여기서 1층으로 돌려주는 것은 안전망일 뿐이다."""
     if pick == "4층 이상":
-        return int(min(max(int(high or 4), 4), FLOOR_HIGH_MAX))
+        return int(min(max(int(num or 4), 4), FLOOR_HIGH_MAX))
+    if pick == "지하 2층 이하":
+        return -int(min(max(int(num or 2), 2), FLOOR_BASEMENT_MAX))
     return FLOOR_VALUE.get(pick, 1)
+
+
+def _set_floor_state(f: int) -> None:
+    """층 정수 -> 층 버튼·숫자 칸 session_state (위젯을 그리기 전·콜백에서만)."""
+    label, num = _floor_widget_values(int(f))
+    st.session_state["floor_pill"] = label
+    if num is not None:
+        st.session_state["floor_bdepth" if label == "지하 2층 이하" else "floor_high"] = num
 
 
 def floor_label(f: int) -> str:
@@ -450,14 +467,7 @@ def floor_label(f: int) -> str:
 
 def set_floor_and_reanalyze(floor: int) -> None:
     """층 버튼을 바꾸고 다음 실행에서 분석을 다시 한다 (버튼 콜백)."""
-    f = int(floor)
-    if f <= -2:
-        st.session_state["floor_pill"] = "지하 2층 이하"
-    elif f >= 4:
-        st.session_state["floor_pill"] = "4층 이상"
-        st.session_state["floor_high"] = min(f, FLOOR_HIGH_MAX)
-    else:
-        st.session_state["floor_pill"] = floor_label(f)
+    _set_floor_state(int(floor))
     st.session_state["reanalyze"] = True
 
 
@@ -511,13 +521,15 @@ def render_area_notice(result) -> None:
     areas = area_mismatch(result)
     if not areas:
         return
-    shown = " · ".join(f"{a:g}㎡" for a in areas)
-    st.info(f"같은 층 기록 면적: {shown}. 면적이 다르면 같은 호실로 보지 않습니다. "
-            "계약서·건축물대장 면적으로 다시 분석해 보세요.")
-    cols = st.columns(len(areas))
-    for i, (col, a) in enumerate(zip(cols, areas)):
-        with col:
-            st.button(f"{a:.1f}㎡로 다시 분석", key=f"reanalyze_{i}", on_click=set_area_and_reanalyze, args=(a,))
+    mine = float(result.query.area)
+    with st.container(key="areanotice"):
+        st.markdown(f"**입력한 {esc(f'{mine:g}')}㎡와 이 층 기록 면적이 달라요.** 기록 면적으로 다시 볼까요?")
+        cols = st.columns([1] * len(areas) + [4 - len(areas)], vertical_alignment="center")
+        for i, a in enumerate(areas):
+            with cols[i]:
+                st.button(f"{a:g}㎡", key=f"reanalyze_{i}", on_click=set_area_and_reanalyze,
+                          args=(a,), width="stretch", help="이 면적으로 다시 분석")
+        st.caption("같은 호실인지는 계약서·건축물대장 면적으로 확인해 주세요.")
 
 
 def mark_analyzed() -> None:
@@ -731,13 +743,6 @@ def story_title(h, demo: bool = False) -> str:
     return f"{topic} 뚜렷한 기록이 아직 없어요"
 
 
-def sure_note(n, sure) -> str:
-    """교체 수 옆 괄호. core.pipeline.sure_note와 같은 규칙(테스트로 묶음)."""
-    if not n or sure is None:
-        return ""
-    return f"(확실 {int(sure)}번)" if sure else "(모두 추정)"
-
-
 def story_body(h) -> list[str]:
     """이야기 카드 본문 줄 (이미 사용자에게 보일 문장, 표시할 때 escape)."""
     if h is None or h.level == "none":
@@ -889,7 +894,7 @@ def _history_detail(result, secs) -> None:
         return
     st.markdown(f"**이력 상세 · {LEVEL_LABEL.get(h.level, '확인 불가')}**")
     if "history" in secs:
-        _lines(secs["history"], skip=(OPERATOR_NOTE,))
+        _lines(secs["history"], skip=(OPERATOR_NOTE, HISTORY_CAVEAT))
     if getattr(h, "operator_years", None):
         st.caption(OP_INDUSTRY_NOTE)
     if getattr(h, "n_operator_changes", None):
@@ -904,7 +909,7 @@ def _lines(section, skip=()) -> None:
 
 def note_markdown(report) -> str:
     """내려받기용 노트. render_report 결과 문장만 (상호·원문 입력 없음)."""
-    out = ["# 이 자리, 괜찮을까? 노트", ""]
+    out = ["# 이 가게 자리, 괜찮을까? 노트", ""]
     for s in report.sections:
         out.append(f"## {s.title}")
         out.extend(f"- {line}" for line in s.lines)
@@ -920,14 +925,16 @@ def render_questions(report, secs, guest: bool = False) -> None:
     sec = secs.get("questions")
     if sec is None:
         return
+    # core appends QUESTIONS_CAVEAT as the last line; the screen shows its own caption instead
+    lines = [x for x in sec.lines if x != QUESTIONS_CAVEAT]
     with st.container(key="check_head"):
         st.markdown("계약 전에 꼭 물어볼 것" if guest
-                    else f"계약 전에 꼭 물어볼 것 **{len(sec.lines)}가지**")
+                    else f"계약 전에 꼭 물어볼 것 **{len(lines)}가지**")
     st.caption("중개사나 임대인에게 그대로 물어보세요."
                + (" 전체 질문은 회원 보기에서 볼 수 있어요." if guest else ""))
     st.caption(QUESTION_CAVEAT)
     shown = False
-    for i, line in enumerate(sec.lines, 1):
+    for i, line in enumerate(lines, 1):
         with st.container(key=f"qcard_{i}"):
             icon, body = st.columns([1, 14], vertical_alignment="top")
             with icon:
@@ -955,7 +962,7 @@ def by_area_chart(rows) -> alt.LayerChart:
     base = alt.Chart(data).encode(
         y=alt.Y("면적:N", sort=list(data["면적"]), title=None, axis=alt.Axis(labelAngle=0)),
         x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None,
-                scale=alt.Scale(domain=[0, max(0.05, float(data["폐업률"].max()) * 1.45)])),
+                scale=alt.Scale(domain=[0, 1])),  # same 0-100% axis as the industry chart beside it
         tooltip=["면적", "라벨"],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, size=18).encode(
@@ -964,6 +971,59 @@ def by_area_chart(rows) -> alt.LayerChart:
     )
     text = base.mark_text(align="left", dx=4, fontSize=12, color="#1B2433").encode(text="라벨:N")
     return (bars + text).properties(height=230)
+
+
+BY_INDUSTRY_CAPTION = ("다른 업종을 골랐을 때의 예측이 아니에요. 막대 끝 선은 95% 구간이에요. "
+                       "구간이 겹치면 차이가 있다고 보기 어려워요.")
+
+
+def _industry_n_label(n) -> str:
+    if n is None or n < 3:
+        return "3곳 미만"
+    if n < 30:
+        return f"표본 부족 ({n}곳)"
+    return f"{n:,}곳"
+
+
+def by_industry_chart(rows) -> alt.LayerChart:
+    """업종 순서는 입력 그대로(정렬 안 함). 표본 부족 업종은 막대 없이 문구만. 95% 구간은 있을 때만."""
+    lo = [getattr(r, "ci_lo", None) for r in rows]
+    hi = [getattr(r, "ci_hi", None) for r in rows]
+    names = [f"{r.industry} · {_industry_n_label(r.n)}" for r in rows]
+    data = pd.DataFrame({
+        "업종": names,
+        "폐업률": [float(r.rate_2y) if r.rate_2y is not None else 0.0 for r in rows],
+        "하한": [float(v) if v is not None and r.rate_2y is not None else None for v, r in zip(lo, rows)],
+        "상한": [float(v) if v is not None and r.rate_2y is not None else None for v, r in zip(hi, rows)],
+        "내 업종": [bool(r.is_mine) for r in rows],
+        "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족")
+                 + (" · 내 업종" if r.is_mine else "") for r in rows],
+    })
+    # label sits right of the interval line so the whisker never covers the number
+    data["글자위치"] = [max(r, h) if h is not None and h == h else r for r, h in zip(data["폐업률"], data["상한"])]
+    base = alt.Chart(data).encode(
+        y=alt.Y("업종:N", sort=names, title=None, axis=alt.Axis(labelAngle=0, labelLimit=200)),
+        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=5), title=None,
+                scale=alt.Scale(domain=[0, 1])),
+        tooltip=["업종", "라벨"],
+    )
+    bars = base.mark_bar(cornerRadiusEnd=4, size=14).encode(
+        color=alt.condition(alt.datum["내 업종"], alt.value(PRIMARY), alt.value("#BFE2F7")),
+    )
+    layers = bars
+    ci_df = data.dropna(subset=["하한", "상한"])
+    if len(ci_df):
+        ci_base = alt.Chart(ci_df).encode(
+            y=alt.Y("업종:N", sort=names, title=None),
+            x=alt.X("하한:Q", scale=alt.Scale(domain=[0, 1])), x2="상한:Q")
+        layers = layers + ci_base.mark_rule(color="#1B2433", strokeWidth=1.5)
+        for col in ("하한", "상한"):
+            layers = layers + alt.Chart(ci_df).mark_tick(color="#1B2433", thickness=1.5, size=8).encode(
+                y=alt.Y("업종:N", sort=names, title=None),
+                x=alt.X(f"{col}:Q", scale=alt.Scale(domain=[0, 1])))
+    text = base.mark_text(align="left", dx=6, fontSize=12, color="#1B2433").encode(
+        x=alt.X("글자위치:Q", scale=alt.Scale(domain=[0, 1])), text="라벨:N")
+    return (layers + text).properties(height=250)
 
 
 def _survival_block(c) -> None:
@@ -982,14 +1042,30 @@ def render_charts(result) -> None:
     if c is None:
         return
     rows = getattr(c, "by_area", None)
-    if rows:
+    ind_rows = None if _guest(result) else getattr(c, "by_industry", None)
+    if rows or ind_rows:
         left, right = st.columns(2)
         with left:
-            with st.container(key="panel_area"):
-                st.markdown("**면적이 다르면? (과거 실제 기록)**")
-                st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률이에요. 조건을 바꾸면 위험이 줄어든다는 뜻은 아니에요.")
-                st.altair_chart(by_area_chart(rows), width="stretch")
+            if rows:
+                with st.container(key="panel_area"):
+                    st.markdown("**같은 업종·층의 면적별 과거 기록**")
+                    st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률이에요. 조건을 바꾸면 위험이 줄어든다는 뜻은 아니에요.")
+                    st.altair_chart(by_area_chart(rows), width="stretch")
+            else:
+                with st.container(key="panel_surv"):
+                    st.markdown("**같은 조건 가게가 버틴 기간**")
+                    _survival_block(c)
         with right:
+            if ind_rows:
+                with st.container(key="panel_industry"):
+                    st.markdown("**같은 면적·지상/지하 업소의 업종별 과거 기록**")
+                    st.caption(BY_INDUSTRY_CAPTION)
+                    st.altair_chart(by_industry_chart(ind_rows), width="stretch")
+            else:
+                with st.container(key="panel_surv"):
+                    st.markdown("**같은 조건 가게가 버틴 기간**")
+                    _survival_block(c)
+        if rows and ind_rows:
             with st.container(key="panel_surv"):
                 st.markdown("**같은 조건 가게가 버틴 기간**")
                 _survival_block(c)
@@ -1135,7 +1211,7 @@ def period_ko(period: str | None) -> str:
 
 SALES_TAG = "·업종 평균 · 영업 중 점포 기준 · 수익 아님"  # 앞에 "상권" 또는 "동네"
 LOCK_TITLE = "회원이면 볼 수 있어요"
-LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "매출 참고")
+LOCK_ITEMS = ("거쳐 간 가게 타임라인", "계약 전 질문 전체", "면적별 실제 기록·가게가 버틴 기간", "업종별 비교", "매출 참고")
 
 
 def sales_area_label(sales, demo: bool = False) -> str:
@@ -1193,7 +1269,7 @@ def render_lock() -> None:
 def render_more(result, secs) -> None:
     """접힌 '더 알아보기': 차트·실측 문장·이력 상세·등급 근거·서울시 링크."""
     c, r = result.cohort, result.risk
-    with st.expander("더 알아보기 · 면적이 다를 때 · 가게가 버틴 기간 · 데이터 기준"):
+    with st.expander("더 알아보기 · 면적별·업종별 기록 · 가게가 버틴 기간 · 데이터 기준"):
         render_charts(result)
         if c is not None and c.timing:
             labels = TIMING_LABELS[: len(c.timing)]
