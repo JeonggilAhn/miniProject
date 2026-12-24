@@ -20,7 +20,7 @@ jobs:
 
       - name: No data or key files tracked
         run: |
-          if git ls-files | grep -E '^data/|(^|/)\.en[v]$'; then
+          if git ls-files | grep -E '^data/|(^|/)\.en[v](\.[^/]+)?$' | grep -v '\.example$'; then
             echo "data/ or key file is tracked"; exit 1
           fi
 
