@@ -965,6 +965,10 @@ def render_questions(result, report, secs, guest: bool = False) -> None:
                                icon=":material/print:", width="stretch")
 
 
+# same ticks on the side-by-side area/industry charts at any width
+PCT_TICKS = [0, 0.25, 0.5, 0.75, 1]
+
+
 def by_area_chart(rows) -> alt.LayerChart:
     data = pd.DataFrame({
         "면적": [f"{r.area_bin}㎡" for r in rows],
@@ -975,7 +979,7 @@ def by_area_chart(rows) -> alt.LayerChart:
     })
     base = alt.Chart(data).encode(
         y=alt.Y("면적:N", sort=list(data["면적"]), title=None, axis=alt.Axis(labelAngle=0)),
-        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None,
+        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", values=PCT_TICKS), title=None,
                 scale=alt.Scale(domain=[0, 1])),  # same 0-100% axis as the industry chart beside it
         tooltip=["면적", "라벨"],
     )
@@ -1017,7 +1021,7 @@ def by_industry_chart(rows) -> alt.LayerChart:
     data["글자위치"] = [max(r, h) if h is not None and h == h else r for r, h in zip(data["폐업률"], data["상한"])]
     base = alt.Chart(data).encode(
         y=alt.Y("업종:N", sort=names, title=None, axis=alt.Axis(labelAngle=0, labelLimit=200)),
-        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=5), title=None,
+        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", values=PCT_TICKS), title=None,
                 scale=alt.Scale(domain=[0, 1])),
         tooltip=["업종", "라벨"],
     )

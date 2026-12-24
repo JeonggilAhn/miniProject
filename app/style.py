@@ -145,6 +145,8 @@ div[class*="st-key-tlrow_now"] [class*="st-key-tlb_"] p { color: #1E5F8A; font-w
   [class*="st-key-pc_"] p span[role="img"] { font-size: 22px !important; }
   .st-key-hero_pct p { font-size: 36px; text-align: left; }
   .st-key-hero_pctlabel p { text-align: left; }
+  /* narrow screens: scale the whole page one step down so long sentences wrap less (keeps relative sizes) */
+  [data-testid="stMainBlockContainer"] { zoom: 0.9; }
 }
 </style>"""
 
