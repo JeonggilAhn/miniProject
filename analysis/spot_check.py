@@ -393,10 +393,137 @@ def cafe_candidates(f: pd.DataFrame, k: int = 5, seed: int = 20261223) -> pd.Dat
     return pd.DataFrame(rows)
 
 
+EVENT_SINCE = pd.Timestamp("2015-01-01")
+EVENT_COLS = ["번호", "판정단위", "이벤트", "종류", "시점", "설명", "확인", "메모"]
+EVENT_FILE = "data/processed/spot_event_check.csv"
+
+
+def _road_key_of(addr: str) -> str:
+    m = re.search(r"서울특별시 (\S+구) (\S+) (\d+)(?:-(\d+))?", addr)
+    if not m:
+        return ""
+    return f"{m.group(1)}|{m.group(2)}|{m.group(3)}-{m.group(4) or 0}"
+
+
+def event_list(spots: pd.DataFrame, worksheet_row) -> list[dict]:
+    """워크시트 한 행의 판정 단위(`_candidates`)에서 이벤트를 뽑는다. 시점 오름차순.
+
+    이벤트: (a) 폐업 = 개업 2015-01-01 이후인 폐업 기록, 시점 = 폐업 YYYY-MM.
+            (b) 교체 = 영업 중 인허가의 운영자 연도 y0..yk에서 y_i로 바뀐 것 중, 끝난 재임의 시작 y_{i-1} >= 2015, 시점 = y_i 연도.
+    사람 대조 규칙(코드가 아니라 사람이 적용): 교체 = 서울시 점포이력(어느 층이든 층 없음 포함, 같은 건물, 외식업)에
+      같은 연도에 개업 또는 폐업한 기록이 있으면 O. 폐업 = 서울시 폐업이 +-6개월 안이면 O.
+      서울시 기록 하나는 이벤트 하나만 확인한다. 같은 기간 겹치는 같은 브랜드 기록은 하나로 센다.
+      대형 건물은 호수 체인으로 판단한다. 서울시 점포이력이 없으면 '-'(집계 제외).
+    상호는 반환하지 않는다(설명에 업종만).
+    """
+    r = worksheet_row
+    level, unit, _ = _candidates(spots, _road_key_of(str(r["도로명주소"])), "", int(float(r["층"])), float(r["면적"]))
+    ev = []
+    for x in unit:
+        o = pd.Timestamp(x["open"]) if x["open"] else None
+        if not x["is_open"] and x["close"] and o is not None and o >= EVENT_SINCE:
+            ev.append({"판정단위": level, "종류": "폐업", "시점": pd.Timestamp(x["close"]).strftime("%Y-%m"),
+                       "설명": f"{x['industry']} {o:%Y-%m} 개업"})
+        ys = [int(y) for y in (x.get("op_years") or "").split(",") if y] if x["is_open"] else []
+        for prev, y in zip(ys, ys[1:]):
+            if prev >= EVENT_SINCE.year:
+                od = f"{o:%Y-%m}" if o is not None else "?"
+                ev.append({"판정단위": level, "종류": "교체", "시점": str(y),
+                           "설명": f"{x['industry']} 인허가 {od}, {prev}~{y} 운영자"})
+    return sorted(ev, key=lambda e: e["시점"])
+
+
+def init_event_file(path: Path, spots: pd.DataFrame, worksheet: pd.DataFrame, max_no: int = 30) -> bool:
+    """이벤트 대조 파일을 새로 만든다. 이미 있으면 건드리지 않고 False."""
+    if path.exists():
+        print(f"{path.name} 이미 있음 -> 덮어쓰지 않음")
+        return False
+    rows = []
+    for _, r in worksheet.iterrows():
+        if int(r["번호"]) > max_no:
+            continue
+        for i, e in enumerate(event_list(spots, r), 1):
+            rows.append({"번호": r["번호"], "판정단위": e["판정단위"], "이벤트": i, "종류": e["종류"],
+                         "시점": e["시점"], "설명": e["설명"], "확인": "", "메모": ""})
+    pd.DataFrame(rows, columns=EVENT_COLS).to_csv(path, index=False, encoding="utf-8-sig")
+    print(f"{path.name} 생성: {len(rows)}건")
+    return True
+
+
+def summarize_events(path: Path, worksheet, max_no: int = 30) -> dict:
+    """이벤트 대조 파일 집계. '-'(서울시 점포이력 없음)는 분모에서 뺀다. worksheet는 경로 또는 DataFrame(층그룹 사용)."""
+    d = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    w = worksheet if isinstance(worksheet, pd.DataFrame) else \
+        pd.read_csv(worksheet, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    grp = dict(zip(w["번호"].astype(int), w["층그룹"]))
+    d["번호"] = d["번호"].astype(int)
+    m = d[d["번호"] <= max_no]
+    x = m[m["확인"].isin(["O", "X"])].copy()
+    x["_o"] = x["확인"].eq("O")
+    k, n = int(x["_o"].sum()), len(x)
+    row = x.groupby("번호")["_o"].mean()
+    rate = lambda g: {"k": int(g["_o"].sum()), "n": len(g), "rows": int(g["번호"].nunique())}
+    out = {"k": k, "n": n, "rate": k / n if n else float("nan"), "ci95": wilson(k, n),
+           "n_rows": len(row), "row_mean": float(row.mean()) if len(row) else float("nan"),
+           "all_match_rows": int((row == 1).sum()), "zero_rows": int((row == 0).sum()),
+           "by_kind": {g: rate(b) for g, b in x.groupby("종류")},
+           "by_floor": {g: rate(b) for g, b in x.assign(_g=x["번호"].map(grp)).groupby("_g")},
+           "excluded_rows": sorted(set(m[m["확인"] == "-"]["번호"])),
+           "rows_with_events": int(m["번호"].nunique()),
+           "zero_event_rows": sorted(set(range(1, max_no + 1)) - set(m["번호"]))}
+    return out
+
+
+def print_event_summary(path: Path, worksheet: Path) -> None:
+    r = summarize_events(path, worksheet)
+    lo, hi = r["ci95"]
+    print(f"이벤트 일치 {r['k']}/{r['n']} = {r['rate']:.1%}  Wilson 95% [{lo:.1%}, {hi:.1%}]  (확인 행 {r['n_rows']})")
+    print(f"행 단위 평균 {r['row_mean']:.1%}, 전부 일치 행 {r['all_match_rows']}/{r['n_rows']}, 0% 행 {r['zero_rows']}")
+    for g, t in r["by_kind"].items():
+        print(f"  {g}: {t['k']}/{t['n']} = {t['k'] / t['n']:.1%}")
+    for g, t in r["by_floor"].items():
+        print(f"  {g}: {t['k']}/{t['n']} ({t['rows']}행)")
+    print(f"제외(서울시 점포이력 없음 '-') 행 {r['excluded_rows']}, 이벤트 0건 행 {r['zero_event_rows']}")
+
+
+def verify_events(root: Path, f: pd.DataFrame, ws: pd.DataFrame, path: Path, max_no: int = 30) -> int:
+    """event_list 결과가 파일의 종류·시점과 행별로 같은지. 다른 행 수를 돌려준다."""
+    d = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    bad = 0
+    for _, r in ws[ws["번호"].astype(int) <= max_no].iterrows():
+        got = [(e["종류"], e["시점"]) for e in event_list(f, r)]
+        g = d[d["번호"] == str(r["번호"])]
+        if got != list(zip(g["종류"], g["시점"])):
+            bad += 1
+    return bad
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     root = Path(__file__).resolve().parent.parent
     out = root / "data/processed/spot_check_30.csv"
+    ev_path = root / EVENT_FILE
+    if "--event-summary" in sys.argv:
+        print_event_summary(ev_path, out)
+        return
+    if "--init-events" in sys.argv or "--events" in sys.argv or "--verify-events" in sys.argv:
+        f = pd.read_parquet(root / "data/processed/spots.parquet")
+        ws = pd.read_csv(out, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+        if "--init-events" in sys.argv:
+            init_event_file(ev_path, f, ws)
+        elif "--verify-events" in sys.argv:
+            bad = verify_events(root, f, ws, ev_path)
+            print("ok" if bad == 0 else f"불일치 {bad}행")
+        else:
+            nos = [a for a in sys.argv[sys.argv.index("--events") + 1:] if not a.startswith("--")]
+            for no in nos:
+                r = ws[ws["번호"] == no].iloc[0]
+                ev = event_list(f, r)
+                lv = _candidates(f, _road_key_of(str(r["도로명주소"])), "", int(float(r["층"])), float(r["면적"]))[0]
+                print(f"[{no}] {r['도로명주소'].split('(')[0].strip()} | {lv} | 이벤트 {len(ev)}")
+                for i, e in enumerate(ev, 1):
+                    print(f"  {i}. {e['종류']} {e['시점']} ({e['설명']})")
+        return
     if "--add-2015" in sys.argv:
         f = load_frame(root)
         stat = add_2015(out, f)

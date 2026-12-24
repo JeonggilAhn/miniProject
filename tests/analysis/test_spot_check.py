@@ -121,3 +121,62 @@ def test_summary_derives_match_from_numbers(tmp_path):
     pd.DataFrame(rows).to_csv(p, index=False, encoding="utf-8-sig")
     r = summarize(p, target=1)
     assert r["호실"] == {**r["호실"], "k": 1, "n": 1} and r["층"]["k"] == 0 and r["층"]["n"] == 1
+
+
+def _spots(*recs):
+    rows = []
+    for o, c, is_open, years in recs:
+        rows.append({"road_key": "A구|길|1-0", "jibun_key": "", "floors": [1], "area": 30.0, "industry": "한식",
+                     "open_date": o, "close_date": c, "is_open": is_open, "op_info": "matched",
+                     "op_changes": None, "op_years": years})
+    return pd.DataFrame(rows)
+
+
+_WS = {"도로명주소": "서울특별시 A구 길 1, 1층", "층": "1", "면적": "30"}
+
+
+def test_event_list_closed_since_2015_only():
+    from analysis.spot_check import event_list
+    f = _spots(("2014-12-31", "2016-03-10", False, None), ("2015-01-01", "2017-05-02", False, None))
+    ev = event_list(f, _WS)
+    assert [(e["종류"], e["시점"]) for e in ev] == [("폐업", "2017-05")]   # 2014 개업 제외, 2015-01-01 포함
+
+
+def test_event_list_tenure_start_rule_and_sort():
+    from analysis.spot_check import event_list
+    # 운영자 2013,2016,2019,2021: 바뀐 해 2016(앞 재임 시작 2013 -> 제외), 2019(2016), 2021(2019)
+    f = _spots(("2013-01-01", None, True, "2013,2016,2019,2021"), ("2018-01-01", "2018-09-01", False, None))
+    ev = event_list(f, _WS)
+    assert [(e["종류"], e["시점"]) for e in ev] == [("폐업", "2018-09"), ("교체", "2019"), ("교체", "2021")]
+
+
+def _ev_files(tmp_path, rows):
+    p = tmp_path / "ev.csv"
+    pd.DataFrame(rows, columns=["번호", "판정단위", "이벤트", "종류", "시점", "설명", "확인", "메모"]).to_csv(
+        p, index=False, encoding="utf-8-sig")
+    w = pd.DataFrame({"번호": ["1", "2", "3", "4"], "층그룹": ["1층", "지하", "1층", "2층 이상"]})
+    return p, w
+
+
+def test_summarize_events_excludes_dash_and_wilson(tmp_path):
+    from analysis.spot_check import summarize_events, wilson
+    rows = [(1, "spot", 1, "교체", "2020", "", "O", ""), (1, "spot", 2, "폐업", "2021-01", "", "X", ""),
+            (2, "spot", 1, "폐업", "2019-01", "", "O", ""),
+            (3, "spot", 1, "교체", "2022", "", "-", ""),            # 서울시 이력 없음: 제외
+            (3, "spot", 2, "교체", "2023", "", "-", ""),
+            (31, "spot", 1, "교체", "2023", "", "O", "")]          # max_no 초과
+    p, w = _ev_files(tmp_path, rows)
+    r = summarize_events(p, w, max_no=4)
+    assert (r["k"], r["n"]) == (2, 3) and r["ci95"] == wilson(2, 3)
+    assert r["excluded_rows"] == [3] and r["zero_event_rows"] == [4]
+    assert r["by_kind"]["교체"] == {"k": 1, "n": 1, "rows": 1} and r["by_kind"]["폐업"]["n"] == 2
+    assert r["by_floor"]["1층"]["n"] == 2 and r["by_floor"]["지하"]["k"] == 1
+    assert r["all_match_rows"] == 1 and r["zero_rows"] == 0 and abs(r["row_mean"] - 0.75) < 1e-9
+
+
+def test_init_events_never_overwrites(tmp_path):
+    from analysis.spot_check import init_event_file
+    p = tmp_path / "ev.csv"
+    p.write_text("keep", encoding="utf-8")
+    assert init_event_file(p, _spots(), pd.DataFrame({"번호": []})) is False
+    assert p.read_text(encoding="utf-8") == "keep"
