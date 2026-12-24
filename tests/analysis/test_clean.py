@@ -4,7 +4,7 @@ import pytest
 from analysis.clean import CUTOFF, add_franchise, clean, label_2y, parse_floor
 
 
-def row(name, open_, close=None, addr="서울특별시 강남구 역삼동 1-1", road="서울특별시 강남구 테헤란로 1, 2층 201호", kind="한식", area=30):
+def row(name, open_, close=None, addr="서울특별시 강남구 가나동 1-1", road="서울특별시 강남구 가나다로 1, 2층 201호", kind="한식", area=30):
     return {"사업장명": name, "업태구분명": kind, "open": pd.Timestamp(open_),
             "close": pd.Timestamp(close) if close else pd.NaT, "closed": close is not None,
             "지번주소": addr, "도로명주소": road, "소재지면적": area}
