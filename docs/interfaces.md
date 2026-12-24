@@ -410,6 +410,13 @@ def parse_freeform(text: str) -> FormFill   # 실패는 FreeformError
 - **시연 모드**: 지도 선택 성공 문구에 주소를 넣지 않는다("주소 칸에 입력했어요").
 - **예시 주소**: 화면 placeholder·README·SKILL 예시는 실재하지 않는 주소(예: "가상로 12")를 쓴다. 커밋 파일(문서·테스트)에 실제 주소와 그 가게의 운영자 연도를 두지 않는다. 실데이터 회귀 테스트 주소는 `data/` 아래 파일(`data/processed/regression_cases.json`, 커밋 안 함)에서 읽고 없으면 skip.
 
+### 3.10 12/24 층 정보 없는 기록 안내 (호실 판정 대조에서 발견)
+
+- 폐업 기록의 70.7%가 층 정보가 없다(2000년 이전 개업 97%, 2000년대 82%, 2010~14년 32%, 2015년 이후 10%). 이 기록은 spot·floor 판정에서 빠진다.
+- `SpotHistory.no_floor_closed: int | None = None`: 같은 건물(같은 road_key, road_key가 없는 기록은 같은 jibun_key)의 폐업 기록 중 `floors`가 비어 있는 수. level이 spot·floor·building일 때만 채우고 0이면 None. 비회원에게도 보임(건수만, 연도·상호 없음). 시연 모드도 그대로.
+- `no_floor_closed_before_2010: int | None = None`: 그중 2010년 이전 개업 수(문구용).
+- 리포트 이력 섹션 끝 고정 문구: "이 건물에 층 정보가 없는 폐업 기록 {n}곳(그중 2010년 이전 개업 {m}곳)은 호실·층 수에 넣지 않았습니다." 화면도 같은 뜻의 캡션(해요체)을 이력 타일 아래에.
+
 ## 4. 계산 정의
 
 ### 4.1 요인 기여 (3.3)
