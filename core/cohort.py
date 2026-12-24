@@ -9,6 +9,17 @@ SMALL_N = 30
 TIMING_MIN_AT_RISK = 100
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson 95% interval for k/n as fractions (0..1)."""
+    if n <= 0:
+        return 0.0, 1.0
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return max(0.0, c - h), min(1.0, c + h)
+
+
 def area_bin(area: float) -> str:
     """Lower bound inclusive: 33.0 -> '33~50'."""
     if area < 20:
@@ -66,5 +77,8 @@ def build_by_industry(table: pd.DataFrame, industry: str, area: float, floor: in
         r = sub[sub["industry"] == ind]
         n = 0 if r.empty else int(r.iloc[0]["n"])
         rate = float(r.iloc[0]["rate_2y"]) if n >= SMALL_N else None
-        out.append(IndustryRate(ind, n, rate, ind == industry))
+        lo = hi = None
+        if rate is not None:
+            lo, hi = wilson(round(rate * n), n)
+        out.append(IndustryRate(ind, n, rate, ind == industry, lo, hi))
     return tuple(out)

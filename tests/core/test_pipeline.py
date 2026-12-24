@@ -10,7 +10,7 @@ from core import artifacts
 from core.types import ArtifactError, Location, SiteQuery
 
 LOC = Location("노원구|상계로|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동")
-Q = SiteQuery("서울 노원구 상계로 12 비밀빌딩", 1, 30.0, "호프·치킨", False, "member")
+Q = SiteQuery("서울 노원구 가상로 12 비밀빌딩", 1, 30.0, "호프·치킨", False, "member")
 
 
 def flat(obj, out=None):
@@ -131,7 +131,7 @@ def test_demo_address_no_lot_or_dong(art_env):
     for tier in ("member", "guest"):
         demo = text_of(render_report(apply_tier(full, tier), True))
         assert "노원구 상계로, 1층" in demo
-        assert "상계로 12" not in demo and "상계1동" not in demo and "상계동" not in demo
+        assert "가상로 12" not in demo and "상계1동" not in demo and "상계동" not in demo
     assert "노원구의 이 동" in text_of(render_report(apply_tier(full, "member"), True))
 
 
@@ -236,7 +236,7 @@ def test_by_industry_run_guest_report(art_env):
     assert apply_tier(r, "guest").cohort.by_industry is None
     assert apply_tier(r, "member").cohort.by_industry == bi
     sec = next(s for s in render_report(apply_tier(r, "member")).sections if s.key == "by_industry")
-    assert sec.title == "같은 면적·지상/지하의 업종별 실측" and len(sec.lines) == 8
+    assert sec.title == "같은 면적·지상/지하 업소의 업종별 과거 기록" and len(sec.lines) == 8
     assert sum("← 선택한 업종" in l for l in sec.lines) == 1
     assert sec.lines[-1].startswith("업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다.")
     assert all(x.industry in l for x, l in zip(bi, sec.lines))
@@ -253,7 +253,9 @@ def test_by_industry_small_and_sentences():
         {"industry": "카페", "area_bin": "20~33", "underground": False, "n": 12, "rate_2y": 0.9},
         {"industry": "한식", "area_bin": "20~33", "underground": True, "n": 50, "rate_2y": 0.5}])
     a = build_by_industry(t, "한식", 25.0, 1)
-    assert len(a) == 7 and a[0] == IndustryRate("한식", 1200, 0.3, True)
+    assert len(a) == 7 and a[0].industry == "한식" and a[0].n == 1200 and a[0].rate_2y == 0.3 and a[0].is_mine
+    assert a[0].ci_lo < 0.3 < a[0].ci_hi and 0.27 < a[0].ci_lo and a[0].ci_hi < 0.33
+    assert all(x.ci_lo is None and x.ci_hi is None for x in a if x.rate_2y is None)
     assert [(x.n, x.rate_2y) for x in a if x.industry == "카페"] == [(12, None)]
     assert [x.n for x in a if x.industry == "분식"] == [0]
     assert build_by_industry(t, "한식", 25.0, -1)[0].rate_2y == 0.5
@@ -262,14 +264,18 @@ def test_by_industry_small_and_sentences():
 def test_by_industry_report_sentences(art_env):
     r = run(Q, LOC)
     from core.types import IndustryRate
-    ind = (IndustryRate("한식", 1234, 0.2351, True), IndustryRate("카페", 7, None, False))
+    ind = (IndustryRate("한식", 1234, 0.2351, True, 0.2123, 0.2594),
+           IndustryRate("카페", 7, None, False), IndustryRate("분식", 2, None, False),
+           IndustryRate("일식", 0, None, False))
     from dataclasses import replace
     r = replace(r, cohort=replace(r.cohort, by_industry=ind))
     sec = next(s for s in render_report(r).sections if s.key == "by_industry")
-    assert sec.lines[0] == "한식 23.5% (1,234곳) ← 선택한 업종"
+    assert sec.lines[0] == "한식 23.5% (1,234곳, 95% 구간 21~26%) ← 선택한 업종"
     assert sec.lines[1] == "카페 표본 부족 (7곳)"
-    assert sec.lines[2] == ("업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. "
-                            "업종 선택은 경험·자금·상권 수요가 더 크게 좌우합니다.")
+    assert sec.lines[2] == "분식 3곳 미만" and sec.lines[3] == "일식 3곳 미만"
+    assert "(2곳)" not in "".join(sec.lines) and "(0곳)" not in "".join(sec.lines)
+    assert sec.lines[4] == ("업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. "
+                            "구간이 겹치는 업종끼리는 차이가 있다고 보기 어렵습니다.")
 
 
 def test_report_has_no_label(art_env):

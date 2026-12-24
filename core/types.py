@@ -66,6 +66,8 @@ class IndustryRate:
     n: int
     rate_2y: float | None
     is_mine: bool
+    ci_lo: float | None = None  # Wilson 95%, fraction 0..1 (set when rate_2y is not None)
+    ci_hi: float | None = None
 
 
 @dataclass(frozen=True)

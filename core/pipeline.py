@@ -147,7 +147,7 @@ OPERATOR_NONE = "운영자 교체 정보 없음(영업 중인 신고만 반영)"
 HISTORY_CAVEAT = "지금 운영자를 평가하는 정보가 아닙니다. 공공데이터를 연결한 결과라 실제와 다를 수 있습니다."
 QUESTIONS_CAVEAT = "앞 가게 운영자의 매출·빚·건강 같은 개인 사정은 묻지 않습니다. 상대가 답하지 않을 수 있습니다."
 BY_INDUSTRY_NOTE = ("업종별 과거 2년 내 폐업률이며, 다른 업종을 골랐을 때의 예측이 아닙니다. "
-                    "업종 선택은 경험·자금·상권 수요가 더 크게 좌우합니다.")
+                    "구간이 겹치는 업종끼리는 차이가 있다고 보기 어렵습니다.")
 OPEN_COUNT_DEMO ="같은 층에 영업 중인 업소가 {n}곳 있습니다."
 _TENURE_KO = {"lt1y": "1년 미만", "1to3y": "1~3년", "ge3y": "3년 이상"}
 
@@ -337,11 +337,17 @@ def render_report(result: SiteResult, demo_mode: bool = False) -> Report:
     if c is not None and c.by_industry and result.tier != "guest":
         bl = []
         for x in c.by_industry:
-            s = (f"{x.industry} {x.rate_2y * 100:.1f}% ({x.n:,}곳)" if x.rate_2y is not None
-                 else f"{x.industry} 표본 부족 ({x.n}곳)")
+            if x.rate_2y is not None:
+                ci = (f", 95% 구간 {x.ci_lo * 100:.0f}~{x.ci_hi * 100:.0f}%"
+                      if x.ci_lo is not None and x.ci_hi is not None else "")
+                s = f"{x.industry} {x.rate_2y * 100:.1f}% ({x.n:,}곳{ci})"
+            elif x.n >= 3:
+                s = f"{x.industry} 표본 부족 ({x.n}곳)"
+            else:
+                s = f"{x.industry} 3곳 미만"
             bl.append(s + (" ← 선택한 업종" if x.is_mine else ""))
         bl.append(BY_INDUSTRY_NOTE)
-        secs.append(Section("by_industry", "같은 면적·지상/지하의 업종별 실측", tuple(bl)))
+        secs.append(Section("by_industry", "같은 면적·지상/지하 업소의 업종별 과거 기록", tuple(bl)))
 
     if result.history is not None:
         h = result.history

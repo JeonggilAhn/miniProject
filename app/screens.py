@@ -251,7 +251,8 @@ def render_input_card(collapsed: bool) -> dict | None:
 
 
 FF_NOTICE = ("입력한 문장(주소 포함)은 Groq(미국 회사 서버)로 보내져 폼 채우기에만 쓰여요. "
-             "이 앱은 저장하지 않고, Groq도 보관하지 않도록(Zero Data Retention) 설정했어요. 이름·전화번호는 쓰지 마세요.")
+             "이 앱은 저장하지 않고, 이 앱이 쓰는 Groq 계정은 보관하지 않도록(Zero Data Retention) 설정했어요. "
+             "이름·전화번호는 쓰지 마세요.")
 FF_FAIL = "지금은 문장 입력을 쓸 수 없어요. 아래에 직접 입력해 주세요."
 FF_EMPTY = "문장에서 채울 값을 찾지 못했어요. 아래에 직접 입력해 주세요."
 FF_CODE_MSG = {"empty": "문장을 입력해 주세요.", "too_long": "문장은 200자 이하로 입력해 주세요."}
@@ -401,7 +402,7 @@ def render_form() -> dict | None:
                                              key="franchise_btn")
         industry = st.pills("업종", INDUSTRIES, selection_mode="single",
                             format_func=lambda x: f"{INDUSTRY_ICON.get(x, '')} {x}", key="industry_pill")
-        st.caption("주소는 카카오로 전송돼 검색에만 쓰여요. 이름·연락처는 적지 마세요.")
+        st.caption("주소는 검색을 위해 카카오로 보내져요. 이 앱은 저장하지 않아요. 이름·연락처는 적지 마세요.")
         submitted = st.button("살펴보기", type="primary", width="stretch", key="submit_btn")
     if st.session_state.get("area_reset_note"):
         st.caption(f"새 주소라 앞 주소에서 가져온 면적 대신 기본값 {AREA_DEFAULT:g}㎡로 분석했어요. "
@@ -972,30 +973,57 @@ def by_area_chart(rows) -> alt.LayerChart:
     return (bars + text).properties(height=230)
 
 
-BY_INDUSTRY_CAPTION = ("업종별 과거 2년 내 폐업률이에요. 다른 업종을 골랐을 때의 예측이 아니에요. "
-                       "업종 선택은 경험·자금·상권 수요가 더 크게 좌우해요.")
+BY_INDUSTRY_CAPTION = ("다른 업종을 골랐을 때의 예측이 아니에요. 막대 끝 선은 95% 구간이에요. "
+                       "구간이 겹치면 차이가 있다고 보기 어려워요.")
+
+
+def _industry_n_label(n) -> str:
+    if n is None or n < 3:
+        return "3곳 미만"
+    if n < 30:
+        return f"표본 부족 ({n}곳)"
+    return f"{n:,}곳"
 
 
 def by_industry_chart(rows) -> alt.LayerChart:
-    """업종 순서는 입력 그대로(정렬 안 함). 표본 부족 업종은 막대 없이 문구만."""
+    """업종 순서는 입력 그대로(정렬 안 함). 표본 부족 업종은 막대 없이 문구만. 95% 구간은 있을 때만."""
+    lo = [getattr(r, "ci_lo", None) for r in rows]
+    hi = [getattr(r, "ci_hi", None) for r in rows]
+    names = [f"{r.industry} · {_industry_n_label(r.n)}" for r in rows]
     data = pd.DataFrame({
-        "업종": [str(r.industry) for r in rows],
+        "업종": names,
         "폐업률": [float(r.rate_2y) if r.rate_2y is not None else 0.0 for r in rows],
+        "하한": [float(v) if v is not None and r.rate_2y is not None else None for v, r in zip(lo, rows)],
+        "상한": [float(v) if v is not None and r.rate_2y is not None else None for v, r in zip(hi, rows)],
         "내 업종": [bool(r.is_mine) for r in rows],
         "라벨": [(f"{r.rate_2y * 100:.1f}%" if r.rate_2y is not None else "표본 부족")
                  + (" · 내 업종" if r.is_mine else "") for r in rows],
     })
+    # label sits right of the interval line so the whisker never covers the number
+    data["글자위치"] = [max(r, h) if h is not None and h == h else r for r, h in zip(data["폐업률"], data["상한"])]
     base = alt.Chart(data).encode(
-        y=alt.Y("업종:N", sort=list(data["업종"]), title=None, axis=alt.Axis(labelAngle=0)),
-        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=4), title=None,
+        y=alt.Y("업종:N", sort=names, title=None, axis=alt.Axis(labelAngle=0, labelLimit=200)),
+        x=alt.X("폐업률:Q", axis=alt.Axis(format="%", tickCount=5), title=None,
                 scale=alt.Scale(domain=[0, 1])),
         tooltip=["업종", "라벨"],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, size=14).encode(
         color=alt.condition(alt.datum["내 업종"], alt.value(PRIMARY), alt.value("#BFE2F7")),
     )
-    text = base.mark_text(align="left", dx=4, fontSize=12, color="#1B2433").encode(text="라벨:N")
-    return (bars + text).properties(height=250)
+    layers = bars
+    ci_df = data.dropna(subset=["하한", "상한"])
+    if len(ci_df):
+        ci_base = alt.Chart(ci_df).encode(
+            y=alt.Y("업종:N", sort=names, title=None),
+            x=alt.X("하한:Q", scale=alt.Scale(domain=[0, 1])), x2="상한:Q")
+        layers = layers + ci_base.mark_rule(color="#1B2433", strokeWidth=1.5)
+        for col in ("하한", "상한"):
+            layers = layers + alt.Chart(ci_df).mark_tick(color="#1B2433", thickness=1.5, size=8).encode(
+                y=alt.Y("업종:N", sort=names, title=None),
+                x=alt.X(f"{col}:Q", scale=alt.Scale(domain=[0, 1])))
+    text = base.mark_text(align="left", dx=6, fontSize=12, color="#1B2433").encode(
+        x=alt.X("글자위치:Q", scale=alt.Scale(domain=[0, 1])), text="라벨:N")
+    return (layers + text).properties(height=250)
 
 
 def _survival_block(c) -> None:
@@ -1020,7 +1048,7 @@ def render_charts(result) -> None:
         with left:
             if rows:
                 with st.container(key="panel_area"):
-                    st.markdown("**면적이 다르면? (과거 실제 기록)**")
+                    st.markdown("**같은 업종·층의 면적별 과거 기록**")
                     st.caption("같은 업종·지상/지하 업소의 2년 내 폐업률이에요. 조건을 바꾸면 위험이 줄어든다는 뜻은 아니에요.")
                     st.altair_chart(by_area_chart(rows), width="stretch")
             else:
@@ -1030,7 +1058,7 @@ def render_charts(result) -> None:
         with right:
             if ind_rows:
                 with st.container(key="panel_industry"):
-                    st.markdown("**업종이 다르면? (과거 실제 기록)**")
+                    st.markdown("**같은 면적·지상/지하 업소의 업종별 과거 기록**")
                     st.caption(BY_INDUSTRY_CAPTION)
                     st.altair_chart(by_industry_chart(ind_rows), width="stretch")
             else:
@@ -1241,7 +1269,7 @@ def render_lock() -> None:
 def render_more(result, secs) -> None:
     """접힌 '더 알아보기': 차트·실측 문장·이력 상세·등급 근거·서울시 링크."""
     c, r = result.cohort, result.risk
-    with st.expander("더 알아보기 · 면적이 다를 때 · 업종이 다를 때 · 가게가 버틴 기간 · 데이터 기준"):
+    with st.expander("더 알아보기 · 면적별·업종별 기록 · 가게가 버틴 기간 · 데이터 기준"):
         render_charts(result)
         if c is not None and c.timing:
             labels = TIMING_LABELS[: len(c.timing)]

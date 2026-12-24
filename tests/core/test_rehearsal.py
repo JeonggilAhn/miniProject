@@ -8,7 +8,7 @@ from core import demo_cache, rehearsal
 from core.types import Location
 
 LOC = Location("노원구|상계로|12-0", "노원구|상계동|100-1", "노원구", "11350600", "상계1동", 37.65, 127.07)
-ADDR = "노원구 상계로 12"
+ADDR = "노원구 가상로 12"
 
 
 @pytest.fixture
