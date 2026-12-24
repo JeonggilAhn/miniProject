@@ -72,3 +72,52 @@ def test_floor_minimum_short_supply():
     sites = [{**_site("A", 동시영업=True), "fg": "1층"} for _ in range(3)] + [{**_site("B", 반복폐업=True), "fg": "지하"}]
     p = pick_sites(sites, {"동시영업": 2, "반복폐업": 1}, per_gu=1, floor_min={"지하": (3, 1)})
     assert sum(x["fg"] == "지하" for v in p.values() for x in v) == 1   # 공급 부족이면 있는 만큼
+
+
+def test_summary_counts_floor_only_rows(tmp_path):
+    import pandas as pd
+    from analysis.spot_check import summarize
+
+    rows = [
+        {"예비": "", "판정불가": "", "일치(호실)": "O", "일치(층)": "O", "표본층": "a", "층그룹": "1층"},
+        {"예비": "", "판정불가": "", "일치(호실)": "", "일치(층)": "X", "표본층": "a", "층그룹": "지하"},
+    ]
+    p = tmp_path / "w.csv"
+    pd.DataFrame(rows).to_csv(p, index=False, encoding="utf-8-sig")
+    r = summarize(p, target=2)
+    assert r["호실"]["n"] == 1 and r["층"]["n"] == 2 and r["층"]["k"] == 1
+
+
+def _r(is_open, o, c=None, **kw):
+    from datetime import date
+    base = {"is_open": is_open, "open": date(*o), "close": date(*c) if c else None, "op_info": "none",
+            "op_changes": None, "op_years": None}
+    return {**base, **kw}
+
+
+def test_count_since_closed_and_operator_years():
+    from analysis.spot_check import count_since
+    g = [_r(False, (2010, 1, 1), (2012, 1, 1)), _r(False, (2016, 1, 1), (2017, 1, 1)),
+         _r(True, (2012, 1, 1), op_info="matched", op_changes=3, op_years="2012,2014,2016,2020")]
+    assert count_since(g) == 1 + 1      # 폐업 1(2016 개업) + 끝난 재임 시작 연도 2012·2014·2016 중 2016만
+    assert count_since(g[:2]) == 1
+
+
+def test_count_since_without_years():
+    from analysis.spot_check import count_since
+    new = _r(True, (2018, 1, 1), op_info="matched", op_changes=2)
+    old = _r(True, (2010, 1, 1), op_info="matched", op_changes=2)
+    assert count_since([new]) == 2
+    assert count_since([old]) is None
+
+
+def test_summary_derives_match_from_numbers(tmp_path):
+    import pandas as pd
+    from analysis.spot_check import summarize
+
+    rows = [{"예비": "", "판정불가": "", "일치(호실)": "", "일치(층)": "", "표본층": "a", "층그룹": "1층",
+             "우리_호실_2015후": "2", "우리_층_2015후": "3", "서울시_호실_폐업수": "2", "서울시_층_폐업수": "4"}]
+    p = tmp_path / "w.csv"
+    pd.DataFrame(rows).to_csv(p, index=False, encoding="utf-8-sig")
+    r = summarize(p, target=1)
+    assert r["호실"] == {**r["호실"], "k": 1, "n": 1} and r["층"]["k"] == 0 and r["층"]["n"] == 1

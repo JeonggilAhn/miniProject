@@ -1,6 +1,6 @@
 """호실 판정 검수 워크시트(주 30 + 예비 10, 기획서 3.7)와 데모용 카페 후보 선별. 상호는 쓰지 않는다.
 
-실행: python -m analysis.spot_check [--summary]  (워크시트 data/processed/spot_check_30.csv, 카페 후보 요약 출력)
+실행: python -m analysis.spot_check [--summary | --add-2015]  (워크시트 data/processed/spot_check_30.csv, 카페 후보 요약 출력)
 core.history.judge를 그대로 호출해 서비스와 같은 판정을 얻는다(읽기만).
 """
 from __future__ import annotations
@@ -57,8 +57,10 @@ QUOTA_MAIN = {"동시영업": 12, "층·호실다름": 10, "반복폐업": 8}
 QUOTA_RESERVE = {"동시영업": 4, "층·호실다름": 3, "반복폐업": 3}
 PRIORITY = ("반복폐업", "층·호실다름", "동시영업")   # 드문 층위부터 채운다
 HUMAN_COLS = ["서울시_호실_폐업수", "서울시_층_폐업수", "일치(호실)", "일치(층)", "판정불가", "메모"]
+NEW_COLS = ["우리_호실_2015후", "우리_층_2015후"]   # 12/24: 2015년 이후 개업 기준(폐업 + 운영자 교체)
+SINCE = pd.Timestamp("2015-01-01").date()
 COLS = ["번호", "표본층", "예비", "자치구", "도로명주소", "층", "층그룹", "면적", "우리 판정 단위",
-        "우리_호실_폐업수", "우리_층_폐업수", "우리_운영자_교체수"] + HUMAN_COLS
+        "우리_호실_폐업수", "우리_층_폐업수", "우리_운영자_교체수"] + NEW_COLS + HUMAN_COLS
 GROUPS = ("1층", "지하", "2층 이상")
 
 
@@ -187,6 +189,107 @@ def build_worksheet(f: pd.DataFrame, seed: int = 20261223) -> pd.DataFrame:
     return ws[COLS]
 
 
+def _candidates(spots: pd.DataFrame, road_key: str, jibun_key: str, floor: int, area: float):
+    """core.history.judge와 같은 후보 선택. (판정 단위, 호실 기준 기록, 층 기준 기록)."""
+    from core.history import AREA_TOL, _overlap, _rec
+    for col, key in (("road_key", road_key), ("jibun_key", jibun_key)):
+        if not key:
+            continue
+        sub = spots[spots[col] == key]
+        cands = [r for r in map(_rec, (row for _, row in sub.iterrows())) if floor in r["floors"]]
+        if cands:
+            matched = [r for r in cands if r["area"] is not None and abs(r["area"] - area) <= area * AREA_TOL + 1e-9]
+            if matched and not _overlap(matched):
+                return "spot", matched, cands
+            return "floor", cands, cands
+    for col, key in (("road_key", road_key), ("jibun_key", jibun_key)):
+        if key and (spots[col] == key).any():
+            return "building", [_rec(r) for _, r in spots[spots[col] == key].iterrows()], []
+    return "none", [], []
+
+
+def count_since(group: list[dict], since=SINCE):
+    """개업 since 이후 폐업 업소 수 + 영업 중 인허가의 운영자 교체 중 끝난 재임 시작이 since 연도 이상인 수.
+
+    op_years가 없고 op_changes만 있으면 인허가 개업이 since 이후일 때만 교체 수를 더하고, 아니면 None(판단 불가).
+    """
+    n = sum(1 for r in group if not r["is_open"] and r["close"] and r["open"] and r["open"] >= since)
+    for r in group:
+        if not r["is_open"] or r["op_info"] != "matched" or not r["op_changes"]:
+            continue
+        k = r["op_changes"]
+        try:
+            years = [int(y) for y in (r.get("op_years") or "").split(",") if y]
+        except ValueError:
+            years = []
+        if len(years) == k + 1 and years == sorted(years):
+            n += sum(1 for y in years[:k] if y >= since.year)
+        elif r["open"] is not None and r["open"] >= since:
+            n += k
+        else:
+            return None
+    return n
+
+
+def compute_2015(path: Path, f: pd.DataFrame) -> tuple[dict, dict]:
+    """워크시트 행(번호)별 NEW_COLS 값과 점검 건수. 파일은 읽기만 한다."""
+    d = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    by_addr = {a: g for a, g in f.groupby("도로명주소")}
+    vals: dict[str, dict] = {c: {} for c in NEW_COLS}
+    stat = {"행": len(d), "행 못 찾음": 0, "판정단위 다름": 0, "호실 폐업수 다름": 0, "교체 판단불가(빈칸)": 0}
+    for _, r in d.iterrows():
+        no = r["번호"]
+        floor, area = int(float(r["층"])), float(r["면적"])
+        row = None
+        for _, x in by_addr.get(r["도로명주소"], pd.DataFrame()).iterrows():
+            if floor in [int(v) for v in x["floors"]] and pd.notna(x["area"]) and abs(float(x["area"]) - area) < 0.01:
+                row = x
+                break
+        if row is None:
+            stat["행 못 찾음"] += 1
+            for c in NEW_COLS:
+                vals[c][no] = ""
+            continue
+        level, spot_g, floor_g = _candidates(f, row["road_key"], row["jibun_key"] or "", floor, area)
+        stat["판정단위 다름"] += int(level != r["우리 판정 단위"])
+        n_cl = sum(1 for x in spot_g if not x["is_open"] and x["close"] and x["open"])
+        stat["호실 폐업수 다름"] += int(str(n_cl) != r["우리_호실_폐업수"])
+        for c, g in zip(NEW_COLS, (spot_g, floor_g)):
+            v = count_since(g)
+            vals[c][no] = "" if v is None else str(v)
+            stat["교체 판단불가(빈칸)"] += int(v is None)
+    return vals, stat
+
+
+def add_2015(path: Path, f: pd.DataFrame) -> dict:
+    """NEW_COLS를 `우리_운영자_교체수` 바로 뒤에 넣는다(있으면 값만 갱신). 백업 후 임시 파일로 쓰고 교체한다.
+
+    사람이 입력 중일 수 있어 값 계산 뒤 파일을 다시 읽어 번호로 맞춘다. 기존 칸은 그대로 둔다.
+    """
+    import os
+    import shutil
+    backup = path.with_name(path.stem + ".backup_1224.csv")
+    if not backup.exists():
+        shutil.copy2(path, backup)
+    vals, stat = compute_2015(path, f)
+    cur = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)   # 최신 입력 반영
+    orig = cur.copy()
+    for c in NEW_COLS:
+        v = cur["번호"].map(vals[c]).fillna("")
+        if c in cur.columns:
+            cur[c] = v
+        else:
+            cur.insert(list(cur.columns).index("우리_운영자_교체수") + 1 + NEW_COLS.index(c), c, v)
+    tmp = path.with_name(path.name + ".tmp")
+    cur.to_csv(tmp, index=False, encoding="utf-8-sig")
+    os.replace(tmp, path)
+    back = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    same = back[list(orig.columns)].equals(orig) if all(c in back.columns for c in orig.columns) else False
+    stat["기존 칸 차이"] = 0 if same else int((back[list(orig.columns)].values != orig.values).sum()) \
+        if back.shape[0] == orig.shape[0] else -1
+    return stat
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     if n == 0:
         return (float("nan"), float("nan"))
@@ -213,13 +316,21 @@ def summarize(path: Path, target: int = 30) -> dict:
     d["_na"] = d["판정불가"].map(_mark).eq(True)
     d["_h"] = d["일치(호실)"].map(_mark)
     d["_f"] = d["일치(층)"].map(_mark)
+    # 12/24: 사람은 서울시 숫자만 적어도 된다. O/X가 비어 있으면 2015후 열과 숫자로 비교해 채운다.
+    for mark, seoul, ours in (("_h", "서울시_호실_폐업수", "우리_호실_2015후"), ("_f", "서울시_층_폐업수", "우리_층_2015후")):
+        if seoul in d and ours in d:
+            sv = pd.to_numeric(d[seoul], errors="coerce"); ov = pd.to_numeric(d[ours], errors="coerce")
+            auto = (sv == ov).where(sv.notna() & ov.notna())
+            d[mark] = d[mark].where(d[mark].notna(), auto.map(lambda v: None if pd.isna(v) else bool(v)))
     d["_done"] = d["_na"] | d["_h"].notna() | d["_f"].notna()
     main = d[d["_res"]]
     n_na_main = int((main["_na"]).sum())
     res = d[~d["_res"] & d["_done"]]
-    valid_main = main[~main["_na"] & main["_h"].notna()]
+    # 12/24: 서울시 점포이력은 층 단위라 호실을 못 가른 행도 층 일치는 센다(호실·층 각자 채운 행만 분모).
+    filled = lambda x: ~x["_na"] & (x["_h"].notna() | x["_f"].notna())
+    valid_main = main[filled(main)]
     need = max(0, target - len(valid_main))
-    used = res[~res["_na"] & res["_h"].notna()].head(need)
+    used = res[filled(res)].head(need)
     base = pd.concat([valid_main, used])
     out = {"n_main_rows": len(main), "n_undetermined_main": n_na_main, "n_reserve_used": len(used),
            "n_reserve_undetermined": int(res["_na"].sum()), "n_valid": len(base)}
@@ -238,6 +349,8 @@ def summarize(path: Path, target: int = 30) -> dict:
 
 def print_summary(path: Path) -> None:
     r = summarize(path)
+    print("[기준] 일치(호실·층)는 2015년 이후 개업 기준 열(우리_호실_2015후·우리_층_2015후 = 폐업 + 운영자 교체)과 서울시 값을 비교한 표기. "
+          "일치(층)만 채운 행은 층에만 센다.")
     print(f"주 표본 {r['n_main_rows']}행, 판정불가(주) {r['n_undetermined_main']}건, 예비 사용 {r['n_reserve_used']}건, "
           f"집계 대상 {r['n_valid']}건")
     for name in ("호실", "층"):
@@ -284,6 +397,12 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     root = Path(__file__).resolve().parent.parent
     out = root / "data/processed/spot_check_30.csv"
+    if "--add-2015" in sys.argv:
+        f = load_frame(root)
+        stat = add_2015(out, f)
+        print({k: v for k, v in stat.items()})
+        print("ok" if stat["기존 칸 차이"] == 0 else f"기존 칸 차이 {stat['기존 칸 차이']}")
+        return
     if "--summary" in sys.argv:
         print_summary(out if len(sys.argv) < 3 or sys.argv[2].startswith("--") else Path(sys.argv[2]))
         return
